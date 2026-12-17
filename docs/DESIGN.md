@@ -68,12 +68,12 @@ evidence-type tags and expandable quotes, sources grouped by PMID, copy/download
 - Legacy V2/V3 modules in `backend/app/` remain; `main.py` still imports some of them.
 
 ## 7. Source PDFs and metadata
-The 18 source PDFs (`<PMID>.pdf`) live only in the old `ResearchOS-V4\backend\knowledge_base` folder; this project's own
-`backend/knowledge_base` holds 21 PDFs from an older set. Do not delete the old folder before copying the 18 PDFs.
+The 18 source PDFs (`<PMID>.pdf`) are in `backend/knowledge_base`. The old 21-paper set and the `ResearchOS-V4` folder
+were removed after merging.
 One PDF (38676892) is a 261-page book in which the paper is a chapter (title found on page 8).
 `scripts/pipeline/fetch_publication_metadata.py` rebuilds the metadata file (PubMed E-utilities, only PMIDs sent).
 
 ## 8. Rebuilding or extending the data
 No single "add a PDF" command exists. The scripts that built the data are in `backend/scripts/pipeline/`
-(chunk, embed, index, load); older experiments are in `backend/scripts/archive/`. Adding documents needs a
+(chunk, embed, index, load); older experiments were removed (they remain in git history). Adding documents needs a
 merged pipeline, PMID mapping and re-embedding.

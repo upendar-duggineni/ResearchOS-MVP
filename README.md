@@ -19,7 +19,7 @@ Open two terminals in the repo root.
 ```
 
 Open http://localhost:5173. If it asks for a password, that is `TEAM_ACCESS_PASSWORD` from `backend/.env`
-(username `researchos`).
+(username `researchos`). With no `TEAM_ACCESS_PASSWORD` set and `APP_ENV=development` there is no login.
 
 ## Configuration: `backend/.env`
 This is the only `.env` the running app reads (secrets; git-ignored). The frontend needs none by default
@@ -57,15 +57,13 @@ backend/scripts/check_gemini.py   checks the Gemini key works for search and ans
 backend/scripts/show_diagnostics.py   prints what happened at each stage for the latest question
 backend/app/diag_v4.py          per-question diagnostics log (backend/logs/diagnostics.jsonl; V4_DIAG=off disables)
 backend/scripts/pipeline/       scripts that built the data in MongoDB (re-run only to rebuild)
-backend/scripts/archive/        older experiments and audits (history, not used)
 backend/app/ (other files)      legacy V2/V3 code, unused by the UI
 frontend/src/                   Ask.jsx (the app), main.jsx (connection + login)
 ```
 
 ## Source PDFs and citation metadata
-- The 18 source PDFs (named `<PMID>.pdf`) are **not** in this project. They are in the old folder
-  `ResearchOS-V4\backend\knowledge_base`. Do not delete that folder; copy the PDFs here first.
-  (`backend/knowledge_base` in this project holds 21 PDFs from an older, different set.)
+- The 18 source PDFs (named `<PMID>.pdf`) are in `backend/knowledge_base`, with the XML for four of them in
+  `backend/knowledge_base/xml_files`. The old 21-paper set and the separate `ResearchOS-V4` folder have been removed.
 - Citations show title, authors, journal, year, DOI and PMCID from `backend/data/publication_metadata.json`,
   never from the model. To rebuild it (sends only the 18 public PMIDs to PubMed; no LLM calls):
   `python scripts/pipeline/fetch_publication_metadata.py --pdf-dir <folder with the PMID PDFs>`.
