@@ -145,6 +145,100 @@ _GAPFILL_ADD = (" This call fills gaps in a draft answer. Write claims ONLY for 
                 "'already_written'. Add \"aspect\": the aspect text, copied exactly, to every claim.")
 
 
+# --------------------------------------------------------------------------- answer format (presentation of verified claims)
+# These two steps run AFTER the claims are verified. They only re-present verified claims, so the claim prompts
+# above (v1/v2) are unchanged and benchmark runs stay comparable. Generic: no topic, question or answer content.
+FORMAT_VERSION = "answer-format-2"     # part of the answer-cache key: a format change invalidates saved answers
+
+FIELD_NAMES = ("disease", "model_species", "cell_tissue", "target_pathway", "intervention", "comparator", "outcome",
+               "limitations")
+FIELD_MAX_WORDS = 12
+
+_SUMMARY_V1 = (RULES_V1 + "Write the direct answer to the question from the numbered, already verified claims, and from nothing "
+               "else. Write one short paragraph for each distinct part of the question (at most 5 paragraphs, most important "
+               "first); each paragraph is a list of 1 to 4 items, and each item is ONE sentence of at most 45 words. Every "
+               "sentence must be fully supported by the claims it names: list their numbers in \"claims\". Keep every qualifier of those claims: species, human or animal, in vitro, "
+               "population, model and scope. Present claims from section \"established\" as established and claims from "
+               "section \"emerging\" as emerging or experimental. Do not add facts, numbers, names or identifiers that are not "
+               "in the claims, and do not strengthen causality. If claims in \"contradictions_limitations\" show conflicting "
+               "findings or important limitations, give them a final paragraph and name the difference (model, population, "
+               "design, endpoint); do not force agreement. Do not write claim numbers, PMIDs or DOIs inside a sentence. "
+               "Return {\"paragraphs\": [[{\"text\": string, \"claims\": [number]}]]}.")
+
+_FIELDS_V1 = (RULES_V1 + "Each numbered record is one claim together with ONE of its evidence quotes and that quote's passage. "
+              "For each record, extract the study details stated in THAT record's passage only; never use another record's "
+              "passage and never combine records. Fields: " + ", ".join(FIELD_NAMES) + ". Each value is a short phrase (at most "
+              + str(FIELD_MAX_WORDS) + " words) copied EXACTLY, character for character, from the record's passage, or an "
+              "empty string when that passage does not state it. Never infer, translate, abbreviate or combine. "
+              "Return {\"fields\": [{\"i\": number, " + ", ".join(f'\"{f}\": string' for f in FIELD_NAMES) + "}]}.")
+
+
+# --------------------------------------------------------------------------- stage 3: coverage check (optional)
+# Generic by design: the model lists, for THIS question, what the draft leaves out. No topic, keyword or answer
+# content lives here. The fill call reuses the claim-writing prompt (same rules, same JSON) plus one instruction.
+_GAPS_V1 = (RULES_V1 + "You are checking whether a draft answer covers the whole question. You get the question and the "
+            "claims already written, plus 'passage_topics': for every passage retrieved for this question, its first words and "
+            "its most distinctive terms. List the distinct aspects of the question that the draft does NOT cover yet and "
+            "that the retrieved evidence appears able to address (judge this from passage_topics), or that a careful "
+            "scientific answer would normally address (for example a mechanism, pathway, population, outcome, numerical "
+            "result, model, method, limitation or comparison that the question names or clearly implies). Only list "
+            "aspects that belong to the question. For each, write a short, precise search query in scientific terminology "
+            "that would find evidence for it. "
+            f"List at most {COVERAGE_MAX_GAPS} aspects, the most important first, and none if the draft already covers the "
+            "question. Do not answer the question and do not add facts. "
+            "Return {\"gaps\": [{\"aspect\": string, \"query\": string}]}.")
+
+_GAPFILL_ADD = (" This call fills gaps in a draft answer. Write claims ONLY for the aspects listed in 'gaps', and only where the "
+                "supplied evidence supports them; skip any aspect the evidence does not address. Do not repeat anything in "
+                "'already_written'. Add \"aspect\": the aspect text, copied exactly, to every claim.")
+
+
+# --------------------------------------------------------------------------- answer format (presentation of verified claims)
+# These two steps run AFTER the claims are verified. They only re-present verified claims, so the claim prompts
+# above (v1/v2) are unchanged and benchmark runs stay comparable. Generic: no topic, question or answer content.
+FORMAT_VERSION = "answer-format-2"     # part of the answer-cache key: a format change invalidates saved answers
+
+FIELD_NAMES = ("disease", "model_species", "cell_tissue", "target_pathway", "intervention", "comparator", "outcome",
+               "limitations")
+FIELD_MAX_WORDS = 12
+
+_SUMMARY_V1 = (RULES_V1 + "Write the direct answer to the question from the numbered, already verified claims, and from nothing "
+               "else. Write one short paragraph for each distinct part of the question (at most 5 paragraphs, most important "
+               "first); each paragraph is a list of 1 to 4 items, and each item is ONE sentence of at most 45 words. Every "
+               "sentence must be fully supported by the claims it names: list their numbers in \"claims\". Keep every qualifier of those claims: species, human or animal, in vitro, "
+               "population, model and scope. Present claims from section \"established\" as established and claims from "
+               "section \"emerging\" as emerging or experimental. Do not add facts, numbers, names or identifiers that are not "
+               "in the claims, and do not strengthen causality. If claims in \"contradictions_limitations\" show conflicting "
+               "findings or important limitations, give them a final paragraph and name the difference (model, population, "
+               "design, endpoint); do not force agreement. Do not write claim numbers, PMIDs or DOIs inside a sentence. "
+               "Return {\"paragraphs\": [[{\"text\": string, \"claims\": [number]}]]}.")
+
+_FIELDS_V1 = (RULES_V1 + "For each numbered claim, extract the study details that its passages state. Fields: "
+              + ", ".join(FIELD_NAMES) + ". Each value is a short phrase (at most "
+              + str(FIELD_MAX_WORDS) + " words) copied EXACTLY, character for character, from one of that claim's passages, or an "
+              "empty string when the passages do not state it. Never infer, translate, abbreviate or combine. "
+              "Return {\"fields\": [{\"i\": number, " + ", ".join(f'\"{f}\": string' for f in FIELD_NAMES) + "}]}.")
+
+
+# --------------------------------------------------------------------------- stage 2b: recover unused passages (optional)
+# Measured on a benchmark question with frozen evidence: findings that were in the model's context were left out of the
+# claims in 3 of 3 runs (the writer goes deep on the dominant mechanism and skips brief mentions), and neither prompt v2
+# nor the coverage check changed that. This step reviews ONLY the retrieved passages that no claim uses.
+RECOVER_MAX_PASSAGES = 20     # most passages reviewed in this step (retrieval order); bounds latency and cost
+
+
+def recover_enabled(cfg):
+    """V4_RECOVER=on|off (default off until measured): after drafting, review retrieved passages no claim uses."""
+    return str(cfg.get("V4_RECOVER") or "off").strip().lower() in ("on", "1", "true", "yes")
+
+
+_RECOVER_ADD = (" This call reviews passages that were retrieved for the question but that no claim uses yet. Write claims ONLY for "
+                "findings in these passages that answer part of the question and that 'already_written' does not already say; "
+                "include a finding even when the passage mentions it briefly, as long as the passage states it. Skip passages that "
+                "are only tangential to the question (for example methods, classification tables, general background) and skip "
+                "anything already written. If nothing qualifies return empty sections. Do not repeat 'already_written'.")
+
+
 # --------------------------------------------------------------------------- accessors
 def plan(version, max_queries=5, kb=DEFAULT_KB, planner="v1"):
     return _plan_v2(max_queries) if planner == "v2" else _plan_v1(max_queries)
@@ -166,6 +260,20 @@ def gapfill(version, kb=DEFAULT_KB):
     base = claims(version, kb)
     assert base.count(_RETURN_MARK) == 1
     return base.replace(_RETURN_MARK, _GAPFILL_ADD + _RETURN_MARK)
+
+
+def summary(version):
+    return _SUMMARY_V1
+
+
+def fields(version):
+    return _FIELDS_V1
+
+
+def recover(version, kb=DEFAULT_KB):
+    base = claims(version, kb)
+    assert base.count(_RETURN_MARK) == 1
+    return base.replace(_RETURN_MARK, _RECOVER_ADD + _RETURN_MARK)
 
 
 def verify(version, kb=DEFAULT_KB):

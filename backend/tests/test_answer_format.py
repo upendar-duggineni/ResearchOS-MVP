@@ -1,0 +1,132 @@
+from app import answer_format as af
+from app import answer_v4 as av
+
+CLAIMS = [
+    {"section": "established", "text": "Drug A reduced hospitalisation by 26% in humans.", "evidence_type": "clinical human",
+     "evidence": [{"id": "E1", "quote": "Drug A reduced hospitalisation by 26% (HR 0.74; 95% CI 0.65-0.85)."},
+                  {"id": "E3", "quote": "Drug A improved walking distance in rats."}], "citations": [1, 3]},
+    {"section": "emerging", "text": "Knockout mice developed vascular remodelling.", "evidence_type": "animal",
+     "evidence": [{"id": "E2", "quote": "Knockout mice developed vascular remodelling after hypoxia."}], "citations": [2]},
+    {"section": "contradictions_limitations", "text": "The effect was not seen in the in vitro model.",
+     "evidence_type": "in-vitro/ex-vivo", "evidence": [{"id": "E2", "quote": "No effect was seen in the cell model."}],
+     "citations": [2]},
+]
+EVIDENCE = {
+    "E1": {"id": "E1", "pmid": "111", "publication_id": "PMID111", "kind": "scientific_prose", "section": "Results",
+           "page_candidates": [4], "page_verified": True,
+           "text": "In a randomised trial of adults with heart failure, Drug A reduced hospitalisation by 26% (HR 0.74; 95% CI 0.65-0.85)."},
+    "E2": {"id": "E2", "pmid": None, "publication_id": "UPLx", "kind": "scientific_prose", "section": "Discussion",
+           "page_candidates": None, "text": "Knockout mice developed vascular remodelling after hypoxia. No effect was seen in the cell model."},
+    "E3": {"id": "E3", "pmid": "333", "publication_id": "PMID333", "kind": "scientific_prose", "section": "Results",
+           "page_candidates": [9], "text": "Drug A improved walking distance in rats with pulmonary hypertension."},
+}
+
+
+def test_summary_keeps_only_grounded_sentences():
+    raw = {"paragraphs": [[
+        {"text": "Drug A lowered hospitalisation by 26% in people.", "claims": [1]},          # ok
+        {"text": "Drug A lowered hospitalisation by 40%.", "claims": [1]},                   # number not in the claim
+        {"text": "Drug A is described in PMID 123456.", "claims": [1]},                      # identifier in the sentence
+        {"text": "Mice developed remodelling.", "claims": [9]},                              # no such claim
+        {"text": "Mice developed remodelling.", "claims": []},                               # names no claim
+    ], [{"text": "Mice developed vascular remodelling in a hypoxia model.", "claims": [2]}]]}
+    paragraphs, dropped = af.check_summary(raw, CLAIMS)
+    assert [[s["text"] for s in p] for p in paragraphs] == [
+        ["Drug A lowered hospitalisation by 26% in people."], ["Mice developed vascular remodelling in a hypoxia model."]]
+    assert len(dropped) == 4
+    assert af.check_summary({"oops": 1}, CLAIMS) == ([], [])      # a malformed reply is harmless
+
+
+def test_numbers_ignore_names_and_separators():
+    assert af.numbers("BMPR2 and TGFb1 in 1,102 pairs, HR 0.74") == {"1102", "0.74"}
+
+
+def test_fields_come_only_from_their_own_record_passage():
+    recs = af.records(CLAIMS)
+    assert [(n, e["id"]) for n, _, e in recs] == [(1, "E1"), (1, "E3"), (2, "E2"), (3, "E2")]
+    raw = {"fields": [
+        {"i": 1, "disease": "heart failure", "model_species": "rats", "outcome": "reduced hospitalisation by 26%"},   # 'rats' is only in E3
+        {"i": 2, "model_species": "rats", "disease": "pulmonary hypertension", "intervention": "Drug A"},
+        {"i": 3, "model_species": "Knockout mice", "disease": "x " * 20},                                               # too long: removed
+    ]}
+    f = af.check_fields(raw, [EVIDENCE[e["id"]]["text"] for _, _, e in recs], av.norm)
+    assert f[1]["disease"] == "heart failure" and f[1]["outcome"] == "reduced hospitalisation by 26%"
+    assert f[1]["model_species"] == ""                       # a detail of the OTHER study must not leak into this record
+    assert f[2]["model_species"] == "rats" and f[2]["intervention"] == "Drug A"
+    assert f[3]["model_species"] == "Knockout mice" and f[3]["disease"] == ""
+    assert f[4]["disease"] == ""                              # record the model skipped: all empty
+
+
+def test_currency_note_only_for_changing_topics():
+    assert af.currency_note("Which drugs are approved for this disease?", CLAIMS)
+    assert af.currency_note("What does the receptor do?", [{"text": "The receptor binds ligand."}]) is None
+    assert af.currency_note("What does the receptor do?", [{"text": "A phase 3 trial reported benefit."}])
+
+
+def test_one_table_row_per_evidence_record_with_metadata_not_model():
+    fields = {r: {f: "" for f in af.FIELD_NAMES} for r in range(1, 5)}
+    meta = {"111": {"doi": "10.1/x", "title": "T", "article_types": ["Review", "Journal Article"]}}
+    rows = af.evidence_table(CLAIMS, EVIDENCE, fields, lambda pmid: meta.get(pmid))
+    assert len(rows) == 4 and [r["claim_id"] for r in rows] == [1, 1, 2, 3]       # claim 1 has two sources -> two rows
+    first, second = rows[0], rows[1]
+    assert first["source"]["pmid"] == "111" and first["source"]["doi"] == "10.1/x" and first["source"]["title"] == "T"
+    assert first["source"]["publication_type"] == "Review, Journal Article"       # publication type is kept apart from study type
+    assert first["study_type"] == "clinical human" and first["source"]["page_verified"] is True
+    assert second["source"]["pmid"] == "333" and second["source"]["doi"] is None and second["source"]["page_verified"] is False
+    assert rows[2]["source"]["pmid"] is None                                       # an upload without a PMID stays empty
+
+
+def test_markdown_puts_the_answer_first():
+    summary = [[{"text": "Drug A lowered hospitalisation.", "claims": [1], "citations": [1]}]]
+    titles = {"established": "Established evidence", "emerging": "Emerging", "contradictions_limitations": "Limits"}
+    md = af.markdown(summary, CLAIMS, titles, af.CURRENCY_NOTE)
+    assert md.startswith("## Answer\nDrug A lowered hospitalisation.[1]")
+    assert md.index("## Answer") < md.index("## Established evidence") < md.index("## Currency note")
+    assert af.markdown([], CLAIMS, titles, None).startswith("## Established evidence")   # no summary: findings only
+
+
+def test_present_end_to_end_with_a_misbehaving_model(monkeypatch):
+    def fake_llm(instruction, data, max_tokens=0, tries=5, step=None):
+        if step == "summary":
+            return {"paragraphs": [[{"text": "Drug A lowered hospitalisation by 26%.", "claims": [1]},
+                                    {"text": "Drug A lowered mortality by 90%.", "claims": [1]}],      # invented number
+                                   [{"text": "Mice developed vascular remodelling.", "claims": [2]}]]}
+        assert [r["passage"] for r in data["records"]] == ["E1", "E3", "E2", "E2"]    # one record per claim x quote
+        return {"fields": [{"i": 1, "disease": "heart failure", "model_species": "rats"},               # 'rats' is not in E1
+                           {"i": 3, "model_species": "Knockout mice"}]}
+    monkeypatch.setattr(av, "llm", fake_llm)
+    entail = lambda items: {i: {"supported": "Mice" not in x["text"]} for i, x in enumerate(items)}   # verifier rejects the mouse sentence
+    out = av._present("q", [dict(c, id=i) for i, c in enumerate(CLAIMS, 1)], EVIDENCE, "v1", entail)
+    assert [[s["text"] for s in p] for p in out["summary"]] == [["Drug A lowered hospitalisation by 26%."]]
+    assert out["summary"][0][0]["citations"] == [1, 3]
+    assert out["fields"][1]["disease"] == "heart failure" and out["fields"][1]["model_species"] == ""
+    assert out["fields"][3]["model_species"] == "Knockout mice"
+
+
+def test_present_survives_a_failing_model(monkeypatch):
+    def broken(*a, **k):
+        raise ValueError("bad json")
+    monkeypatch.setattr(av, "llm", broken)
+    out = av._present("q", [dict(c, id=i) for i, c in enumerate(CLAIMS, 1)], EVIDENCE, "v1", lambda items: {})
+    assert out["summary"] == [] and out["fields"][1]["disease"] == ""        # the verified claims still stand
+
+
+def test_recover_reviews_only_passages_no_claim_uses(monkeypatch):
+    seen = {}
+    def fake_llm(instruction, data, max_tokens=0, tries=5, step=None):
+        seen.update(step=step, ids=[e["id"] for e in data["evidence"]], written=data["already_written"])
+        return {"sections": {"emerging": [{"text": "Metabolic changes are implicated.", "evidence_type": "review/guideline",
+                                           "evidence": [{"id": "E4", "quote": "metabolic changes are implicated"}]}],
+                             "not_a_section": [{"text": "ignored"}]}}
+    monkeypatch.setattr(av, "llm", fake_llm)
+    evidence = dict(EVIDENCE, E4={"id": "E4", "pmid": "444", "kind": "scientific_prose", "section": "Intro", "text": "..."})
+    draft = {"sections": {"established": [dict(CLAIMS[0], evidence=[{"id": "E1", "quote": "q"}])]}}
+    info = av.recover_unused("q", draft, evidence, "v1", "kb")
+    assert seen["step"] == "recover" and seen["ids"] == ["E2", "E3", "E4"]         # E1 is used, so it is not reviewed again
+    assert seen["written"] == [CLAIMS[0]["text"]]
+    assert info == {"unused": 3, "reviewed": 3, "added_claims": 1}
+    assert len(draft["sections"]["emerging"]) == 1 and "not_a_section" not in draft["sections"]
+    # nothing unused -> no model call at all
+    monkeypatch.setattr(av, "llm", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no call expected")))
+    all_used = {"sections": {"x": [{"text": "t", "evidence": [{"id": i, "quote": "q"} for i in evidence]}]}}
+    assert av.recover_unused("q", all_used, evidence, "v1", "kb")["added_claims"] == 0

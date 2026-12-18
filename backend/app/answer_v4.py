@@ -11,6 +11,7 @@ import unicodedata
 from collections import Counter
 from functools import lru_cache
 
+from . import answer_format
 from . import diag_v4
 from . import prompts
 from . import retrieval_v4 as rv
@@ -85,7 +86,7 @@ def _llm(instruction, data, max_tokens=8192, step=None):
             raise RuntimeError("LLM output truncated")
         raw = "".join(b.text for b in r.content if b.type == "text")
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
-    return json.loads(raw)
+    return json.loads(raw, strict=False)   # quotes copied from table passages can hold raw line breaks inside a string
 
 
 def norm(s):
@@ -114,6 +115,7 @@ def build_evidence(chunks, pmid_of):
             "pmid": pmid_of.get(d["publication_id"]), "kind": d["kind"], "collection": d["collection"],
             "section": " > ".join(sr.get("section_path") or []), "text": d["text"],
             "page_candidates": sr.get("page_candidates"),
+            "page_verified": any(i.get("pages") for i in sr.get("items") or [] if isinstance(i, dict)),
             "source_file": d.get("source_file") or (pmid_of.get(d["publication_id"]) or "") + ".pdf"}
     return evidence
 
@@ -121,12 +123,12 @@ def build_evidence(chunks, pmid_of):
 _CACHE = usage_v4.CACHE      # persistent (backend/cache/answers.json); see usage_v4.py
 
 
-def _cache_key(question, publication_ids, limit, version, coverage=False):
+def _cache_key(question, publication_ids, limit, version, coverage=False, recover=False):
     cfg = rv.cfg()
     model = cfg.get("GEMINI_MODEL") if provider() == "gemini" else cfg.get("ANTHROPIC_MODEL")
     return json.dumps([norm(question), sorted(publication_ids or []), limit, version, provider(), model,
                        cfg.get("V4_PER_PUB") or "", prompts.planner_version(cfg), cfg.get("V4_MAX_QUERIES") or "",
-                       bool(coverage)],
+                       bool(coverage), prompts.FORMAT_VERSION, recover],
                       ensure_ascii=False)
 
 
@@ -263,15 +265,117 @@ def fill_gaps(question, draft, evidence, pmid_of, publication_ids, version, kb):
     return info
 
 
+def _limit_error(exc):
+    return isinstance(exc, usage_v4.BudgetExceeded) or "spending cap" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc)
+
+
+def _present(question, claims, evidence, version, entail):
+    """The direct answer and the study details for the VERIFIED claims. Both steps only re-present those claims, and
+    their output passes deterministic checks (answer_format.py) before it is shown. Optional: any failure other than a
+    spending limit leaves the verified claims intact and only the extra parts empty."""
+    from concurrent.futures import ThreadPoolExecutor
+    numbered = [{"n": n, "section": c["section"], "evidence_type": c.get("evidence_type"), "text": c["text"]}
+                for n, c in enumerate(claims, 1)]
+    cited = sorted({e["id"] for c in claims for e in c["evidence"]}, key=lambda x: int(x[1:]))
+    ids_of = lambda c: sorted({e["id"] for e in c["evidence"]}, key=lambda x: int(x[1:]))  # noqa: E731
+    info, summary, fields = {}, [], {}
+    t = time.time()
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f_sum = ex.submit(llm, prompts.summary(version), {"question": question, "claims": numbered}, 4096, 5, "summary")
+        recs = answer_format.records(claims)
+        fields_data = {"records": [{"i": r, "claim": c["text"], "quote": e["quote"], "passage": e["id"]}
+                                   for r, (n, c, e) in enumerate(recs, 1)],
+                       "passages": {i: evidence[i]["text"] for i in cited}}
+
+        def fields_call():      # the model occasionally returns no rows at all: ask once more before giving up
+            for _ in range(2):
+                out = llm(prompts.fields(version), fields_data, 8192, 5, "fields")
+                if isinstance(out, dict) and isinstance(out.get("fields"), list) and out["fields"]:
+                    return out
+            return out
+        f_fld = ex.submit(fields_call)
+        try:
+            raw_summary = f_sum.result()
+        except Exception as exc:
+            if _limit_error(exc):
+                raise
+            raw_summary, info["summary_error"] = {}, f"{type(exc).__name__}: {str(exc)[:160]}"
+        try:
+            raw_fields = f_fld.result()
+        except Exception as exc:
+            if _limit_error(exc):
+                raise
+            raw_fields, info["fields_error"] = {}, f"{type(exc).__name__}: {str(exc)[:160]}"
+    paragraphs, dropped = answer_format.check_summary(raw_summary, claims)
+    info.update(sentences_dropped_by_checks=dropped)
+    if paragraphs:          # a sentence must also be entailed by the claims it names (same verifier as the claims)
+        flat = [s for para in paragraphs for s in para]
+        try:
+            ok = entail([{"text": s["text"], "evidence": [{"quote": claims[i - 1]["text"]} for i in s["claims"]]}
+                         for s in flat])
+            keep = {id(s) for i, s in enumerate(flat) if ok.get(i, {}).get("supported") is True}
+            info["sentences_rejected_by_entailment"] = [s["text"][:120] for s in flat if id(s) not in keep]
+            paragraphs = [[s for s in para if id(s) in keep] for para in paragraphs]
+            paragraphs = [p for p in paragraphs if p]
+        except Exception as exc:
+            if _limit_error(exc):
+                raise
+            paragraphs, info["summary_verify_error"] = [], f"{type(exc).__name__}: {str(exc)[:160]}"
+    for para in paragraphs:
+        for s in para:
+            s["citations"] = sorted({r for i in s["claims"] for r in claims[i - 1]["citations"]})
+    summary = paragraphs
+    fields = answer_format.check_fields(raw_fields, [evidence[e["id"]]["text"] for _, _, e in recs], norm)
+    info["fields_rows_returned"] = len(raw_fields.get("fields") or []) if isinstance(raw_fields, dict) else 0
+    info["fields_kept"] = sum(1 for row in fields.values() for v in row.values() if v)
+    info["fields_possible"] = len(recs) * len(prompts.FIELD_NAMES)
+    diag_v4.timing("presentation", time.time() - t)
+    diag_v4.put(presentation=info)
+    return {"summary": summary, "fields": fields}
+
+
+def recover_unused(question, draft, evidence, version, kb):
+    """Stage 2b. One call, no retrieval: review the retrieved passages that no drafted claim cites and add claims for
+    findings in them that the draft missed. Added claims join the draft and go through the same verbatim-quote and
+    entailment checks as every other claim. Mutates `draft`. Returns a summary for the diagnostics."""
+    sections = draft.get("sections")
+    if not isinstance(sections, dict):
+        return {"unused": 0, "added_claims": 0}
+    texts, cited = [], set()
+    for cl in sections.values():
+        for c in cl if isinstance(cl, list) else []:
+            if isinstance(c, dict):
+                if isinstance(c.get("text"), str):
+                    texts.append(c["text"])
+                cited.update(e.get("id") for e in c.get("evidence") or [] if isinstance(e, dict))
+    unused = [e for e in evidence.values() if e["id"] not in cited][:prompts.RECOVER_MAX_PASSAGES]
+    info = {"unused": len([e for e in evidence.values() if e["id"] not in cited]), "reviewed": len(unused), "added_claims": 0}
+    if not unused:
+        return info
+    t = time.time()
+    extra = llm(prompts.recover(version, kb),
+                {"question": question, "already_written": texts,
+                 "evidence": [{"id": e["id"], "pmid": e["pmid"], "kind": e["kind"], "section": e["section"], "text": e["text"]}
+                              for e in unused]}, 8000, step="recover")
+    for sec, cl in (extra.get("sections") or {}).items():
+        if sec in ("established", "emerging", "contradictions_limitations") and isinstance(cl, list) \
+                and isinstance(sections.setdefault(sec, []), list):
+            new = [c for c in cl if isinstance(c, dict)]
+            sections[sec].extend(new)
+            info["added_claims"] += len(new)
+    diag_v4.timing("recover", time.time() - t)
+    return info
+
+
 def answer_question(question, limit=None, publication_ids=None, debug=False, history=None,
-                    prompt_version=None, frozen=None, coverage=None):
+                    prompt_version=None, frozen=None, coverage=None, recover=None):
     """Answer a question and record what it cost. The result carries a `usage` block (tokens per step, seconds,
     cached) and every question appends a line to backend/logs/usage.jsonl - also when it fails part-way."""
     tracker = usage_v4.start()
     diag_v4.start(rv.cfg())
     result, status = None, "error"
     try:
-        result = _answer(question, limit, publication_ids, debug, history, prompt_version, frozen, coverage)
+        result = _answer(question, limit, publication_ids, debug, history, prompt_version, frozen, coverage, recover)
         status = result.get("status", "ok")
         return result
     except usage_v4.BudgetExceeded:
@@ -292,7 +396,7 @@ def answer_question(question, limit=None, publication_ids=None, debug=False, his
                                 "steps": info["steps"]})
 
 
-def _answer(question, limit, publication_ids, debug, history, prompt_version, frozen, coverage=None):
+def _answer(question, limit, publication_ids, debug, history, prompt_version, frozen, coverage=None, recover=None):
     cfg = rv.cfg()
     limit = limit or int(cfg.get("V4_EVIDENCE_LIMIT") or 30)
     version, _, kb = prompts.settings(cfg)
@@ -305,8 +409,9 @@ def _answer(question, limit, publication_ids, debug, history, prompt_version, fr
                     "retrieved_pmids": [], "evidence_count": 0, "status": "not_a_question", "answer": talk,
                     "claims": [], "citations": [], "dropped_claims": 0, "cited_pmids": []}
     coverage = prompts.coverage_enabled(cfg) if coverage is None else bool(coverage)
+    recover = prompts.recover_enabled(cfg) if recover is None else bool(recover)
     use_cache = usage_v4.AnswerCache.enabled(cfg) and not history and not frozen
-    key = _cache_key(question, publication_ids, limit, version, coverage) if use_cache else None
+    key = _cache_key(question, publication_ids, limit, version, coverage, recover) if use_cache else None
     if use_cache:
         hit = _CACHE.get(key)
         if hit is not None:
@@ -369,6 +474,13 @@ def _answer(question, limit, publication_ids, debug, history, prompt_version, fr
                 raise
             cov = {"gaps": [], "added_claims": 0, "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
         diag_v4.put(coverage=cov)
+    if recover:
+        try:
+            diag_v4.put(recover=recover_unused(question, draft, evidence, version, kb))
+        except Exception as exc:   # optional step: never lose the answer because it failed
+            if _limit_error(exc):
+                raise
+            diag_v4.put(recover={"error": f"{type(exc).__name__}: {str(exc)[:160]}"})
     claim_log, quote_stats = [], {"ok": 0, "unknown_evidence_id": 0, "too_short": 0, "not_verbatim": 0}
 
     # 1) local verbatim check
@@ -450,22 +562,18 @@ def _answer(question, limit, publication_ids, debug, history, prompt_version, fr
                 entry["_seen"].add(src["chunk_id"])
                 entry["passages"].append({"chunk_id": src["chunk_id"], "kind": src["kind"], "collection": src["collection"],
                                           "section": src["section"], "page_candidates": src["page_candidates"],
-                                          "page_verified": False})
+                                          "page_verified": bool(src.get("page_verified"))})
     for entry in order:
         entry.pop("_seen")
     def refs(c):   # unique, sorted publication numbers for a claim
         return sorted({pub_ref[pub_key(evidence[e["id"]])] for e in c["evidence"]})
     titles = {"established": "Established evidence", "emerging": "Emerging / experimental evidence",
               "contradictions_limitations": "Contradictions and limitations"}
-    parts = []
-    for sec in ("established", "emerging", "contradictions_limitations"):
-        items = [c for c in checked if c["section"] == sec]
-        if items:
-            parts.append(f"## {titles[sec]}\n" + "\n".join(
-                f"- {c['text']} _[{c.get('evidence_type') or 'unlabelled'}]_ " +
-                "".join(f"[{n}]" for n in refs(c)) for c in items))
     citations = order
-    claims = [dict(c, citations=refs(c)) for c in checked]
+    claims = [dict(c, id=n, citations=refs(c)) for n, c in enumerate(checked, 1)]
+    pres = _present(question, claims, evidence, version, entail)
+    table = answer_format.evidence_table(claims, evidence, pres["fields"], citation_metadata)
+    note = answer_format.currency_note(question, claims)
     if cov is not None:
         done = {norm(c["aspect"]) for c in checked if c.get("aspect")}
         cov["uncovered"] = [g for g in cov.get("gaps", []) if norm(g) not in done]
@@ -476,7 +584,9 @@ def _answer(question, limit, publication_ids, debug, history, prompt_version, fr
                                                                           if evidence[e["id"]]["pmid"]}),
                                "quotes": len(c["evidence"])} for c in claims],
                 source_passages={str(o["ref"]): len(o["passages"]) for o in order})
-    result = dict(out, status="supported", answer="\n\n".join(parts), claims=claims, citations=citations,
+    result = dict(out, status="supported", answer=answer_format.markdown(pres["summary"], claims, titles, note),
+                  summary=pres["summary"], claims=claims, evidence_table=table, currency_note=note,
+                  format_version=prompts.FORMAT_VERSION, citations=citations,
                   dropped_claims=dropped, cited_pmids=sorted({c["pmid"] for c in citations if c["pmid"]}))
     if use_cache:
         _CACHE.put(key, result, cfg)

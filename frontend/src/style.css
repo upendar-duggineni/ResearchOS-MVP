@@ -28,3 +28,10 @@
 .sources .src-ids{font-size:.9em;margin:.15rem 0}
 
 .usage{color:#777}
+.summary p{margin:8px 0;line-height:1.7;font-size:16px}.summary{border-left:4px solid #174b85;padding-left:14px;margin-bottom:6px}
+.currency{background:#fff8e1;border:1px solid #f0d58a;border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.5}
+.evwrap{overflow-x:auto;border:1px solid #dbe3ec;border-radius:8px;margin-top:8px}.evtable{border-collapse:collapse;min-width:1250px;font-size:12.5px;line-height:1.45;text-align:left}
+.evtable th{background:#f1f5f9;color:#475569;padding:8px;position:sticky;top:0;white-space:nowrap}.evtable td{vertical-align:top;padding:8px;border-top:1px solid #e2e8f0;min-width:90px}
+.evtable td:nth-child(2){min-width:230px}.evtable td:last-child{min-width:320px}.evtable .na{color:#94a3b8}.evsrc{margin-bottom:8px}.evsrc blockquote{margin:0 0 4px;padding:6px 8px;font-size:12px}
+.evdetails>summary{font-size:13px;color:#174b85;cursor:pointer}
+.evtable tr.evfirst td{border-top:2px solid #cbd5e1}

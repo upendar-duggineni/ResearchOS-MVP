@@ -6,9 +6,12 @@ function Refs({nums,citations,t}){
  return <>{nums.map(n=>{const c=citations.find(x=>x.ref===n);return <a key={n} className="cite" href={'#cite-'+t+'-'+n} title={c?((c.metadata&&c.metadata.title?c.metadata.title+' — ':'')+'PMID '+c.pmid):''}>[{n}]</a>})}</>
 }
 
+function summaryText(r){return (r.summary||[]).map(p=>p.map(s=>s.text+s.citations.map(n=>'['+n+']').join('')).join(' ')).join('\n\n')}
 function plain(r){
- const sec=Object.fromEntries(SECTIONS);let out=r.question+'\n';
+ let out=r.question+'\n';
+ if((r.summary||[]).length)out+='\nAnswer\n'+summaryText(r)+'\n';
  for(const [k,title] of SECTIONS){const it=(r.claims||[]).filter(c=>c.section===k);if(it.length)out+='\n'+title+'\n'+it.map(c=>'- '+c.text+' '+c.citations.map(n=>'['+n+']').join('')+(c.evidence_type?' ('+c.evidence_type+')':'')+(c.evidence||[]).map(e=>'\n    > "'+e.quote+'"').join('')).join('\n')+'\n'}
+ if(r.currency_note)out+='\nCurrency note\n'+r.currency_note+'\n';
  out+='\nSources\n'+(r.citations||[]).map(c=>'['+c.ref+'] '+(c.metadata?authorsText(c.metadata.authors)+'. '+c.metadata.title+'. '+c.metadata.journal+', '+c.metadata.year+'. '+(c.metadata.doi?'DOI '+c.metadata.doi+'. ':''):'')+'PMID '+c.pmid).join('\n');return out}
 function authorsText(a){if(!a||!a.length)return '';return a.length>3?a.slice(0,3).join(', ')+', et al.':a.join(', ')}
 function Source({c}){
@@ -23,6 +26,26 @@ function Source({c}){
    <small> · {c.passages.length} passage{c.passages.length>1?'s':''} used</small></div>
  </>
 }
+const FIELDS=[['study_type','Study type'],['disease','Disease'],['model_species','Model / species'],['cell_tissue','Cell / tissue'],['target_pathway','Target / pathway'],['intervention','Intervention'],['comparator','Comparator'],['outcome','Outcome'],['limitations','Limitations']];
+function csv(r){
+ const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+ const head=['record_id','claim_id','claim','evidence_level',...FIELDS.map(f=>f[0]),'exact_evidence_span','pmid','doi','article_title','publication_type','section','page','page_verified'];
+ const rows=(r.evidence_table||[]).map(row=>{const x=row.source||{};return [row.record_id,row.claim_id,row.claim,row.section,...FIELDS.map(f=>row[f[0]]),x.quote,x.pmid,x.doi,x.title,x.publication_type,x.section,(x.page_candidates||[]).join(' '),x.page_verified?'yes (PDF page)':'no (estimate)']});
+ return '\ufeff'+[head,...rows].map(a=>a.map(q).join(',')).join('\r\n')
+}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click()}
+function pageText(x){return x.page_candidates?(x.page_verified?' · PDF page '+x.page_candidates.join(', '):' · page ≈ '+x.page_candidates.join(', ')+' (unverified)'):''}
+function EvidenceTable({rows}){
+ const dash=<span className="na" title="not stated in the cited passage">—</span>;
+ const span={};rows.forEach(r=>{span[r.claim_id]=(span[r.claim_id]||0)+1});const seen={};
+ return <div className="evwrap"><table className="evtable"><thead><tr><th>#</th><th>Claim</th>{FIELDS.map(f=><th key={f[0]}>{f[1]}</th>)}<th>Exact evidence · PMID / DOI · section / page</th></tr></thead>
+  <tbody>{rows.map(row=>{const first=!seen[row.claim_id];seen[row.claim_id]=true;const x=row.source||{};
+   return <tr key={row.record_id} className={first?'evfirst':''}>
+    {first&&<td rowSpan={span[row.claim_id]}>{row.claim_id}</td>}{first&&<td rowSpan={span[row.claim_id]}>{row.claim}</td>}
+    {FIELDS.map(f=><td key={f[0]}>{row[f[0]]||dash}</td>)}
+    <td><blockquote>{x.quote}</blockquote>
+     <small>{x.pmid?<a href={'https://pubmed.ncbi.nlm.nih.gov/'+x.pmid+'/'} target="_blank" rel="noreferrer">PMID {x.pmid}</a>:'no PMID'}{x.doi?<> · <a href={'https://doi.org/'+x.doi} target="_blank" rel="noreferrer">DOI {x.doi}</a></>:null}{x.title?<> · {x.title}</>:null}{x.publication_type?' · '+x.publication_type:''}{x.section?' · '+x.section:''}{pageText(x)}</small></td></tr>})}</tbody></table></div>
+}
 function Result({r,t}){
  if(!r)return null;
  if(r.status==='not_a_question'||r.status==='not_relevant')return <div className="answer"><p>{r.answer}</p></div>;
@@ -33,14 +56,17 @@ function Result({r,t}){
    {r.usage&&<small className="usage"> · {r.usage.cached?'saved answer · 0 tokens':((r.usage.total_tokens||0).toLocaleString()+' tokens · '+r.usage.seconds+'s')}</small>}</div>
   {r.standalone_question&&r.standalone_question!==r.question&&<p className="hint">Interpreted as: {r.standalone_question}</p>}
   {r.status!=='supported'&&<p>{r.answer}</p>}
+  {(r.summary||[]).length>0&&<section className="summary"><h3>Answer</h3>{r.summary.map((p,i)=><p key={i}>{p.map((x,j)=><span key={j}>{x.text} <Refs nums={x.citations} citations={cites} t={t}/> </span>)}</p>)}</section>}
   {SECTIONS.map(([key,title])=>{const items=(r.claims||[]).filter(c=>c.section===key);if(!items.length)return null;
    return <section key={key}><h3>{title}</h3><ul className="claims">{items.map((c,i)=><li key={i}>
     {c.text} {c.evidence_type&&<span className="etype">{c.evidence_type}</span>} <Refs nums={c.citations} citations={cites} t={t}/>
     <details><summary>Supporting quotes ({(c.evidence||[]).length})</summary>{c.evidence.map((e,j)=><blockquote key={j}>{e.quote}</blockquote>)}</details></li>)}</ul></section>})}
+  {r.currency_note&&<p className="currency" role="note"><strong>Currency note.</strong> {r.currency_note}</p>}
+  {(r.evidence_table||[]).length>0&&<section><h3>Evidence table</h3><details className="evdetails" open><summary>{new Set(r.evidence_table.map(x=>x.claim_id)).size} claims · {r.evidence_table.length} evidence records, each with its own exact quote, source and study details</summary><EvidenceTable rows={r.evidence_table}/></details></section>}
   {cites.length>0&&<section><h3>Sources</h3><ol className="sources">{cites.map(c=><li key={c.ref} id={'cite-'+t+'-'+c.ref} value={c.ref}>
    <Source c={c}/>
-   <details><summary>Passages</summary><ul className="passages">{c.passages.map((p,i)=><li key={i}><small>{p.kind.replace(/_/g,' ')}{p.section?' · '+p.section:''}{p.page_candidates?' · page ≈ '+p.page_candidates.join(', ')+' (unverified)':''}</small></li>)}</ul></details></li>)}</ol></section>}
-  <div className="actions"><button onClick={()=>navigator.clipboard.writeText(plain(r))}>Copy answer</button><button onClick={()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));a.download='answer.json';a.click()}}>Download JSON</button></div>
+   <details><summary>Passages</summary><ul className="passages">{c.passages.map((p,i)=><li key={i}><small>{p.kind.replace(/_/g,' ')}{p.section?' · '+p.section:''}{p.page_candidates?(p.page_verified?' · PDF page '+p.page_candidates.join(', '):' · page ≈ '+p.page_candidates.join(', ')+' (unverified)'):''}</small></li>)}</ul></details></li>)}</ol></section>}
+  <div className="actions"><button onClick={()=>navigator.clipboard.writeText(plain(r))}>Copy answer</button><button onClick={()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));a.download='answer.json';a.click()}}>Download JSON</button>{(r.evidence_table||[]).length>0&&<button onClick={()=>download('evidence-table.csv',csv(r),'text/csv')}>Download evidence table (CSV)</button>}</div>
   <details><summary>How this was retrieved</summary><p className="hint">Search queries:</p><ul>{(r.queries||[]).map((q,i)=><li key={i}>{q}</li>)}</ul></details>
  </div>
 }

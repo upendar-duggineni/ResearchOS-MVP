@@ -1,95 +1,96 @@
 {
- "_note": "EVALUATION ONLY. Regexes for concepts named in the researcher's expected points; used to measure whether retrieval surfaces them. Never given to the planner or the answer step.",
- "Q1": {
-  "endothelin": "endothelin",
-  "prostacyclin": "prostacyclin|prostanoid",
-  "NO-cGMP": "cGMP|guanylate",
-  "BMPR2/activin": "BMPR2|activin",
-  "Notch": "notch",
-  "ion channel": "ion channel|potassium channel|KCNK3",
-  "inflammation": "inflammat",
-  "epigenetic": "epigenetic",
-  "matrix remodeling": "extracellular matrix|matrix remodel"
- },
- "Q2": {
-  "noncanonical": "noncanonical|non-canonical|Smad.independent|p38|MAPK",
-  "inflammation": "inflammat",
-  "apoptosis": "apopto",
-  "endothelial": "endothelial",
-  "smooth muscle": "smooth muscle",
-  "metabolic": "metabol"
- },
- "Q3": {
-  "estrogen": "estrogen|oestrogen",
-  "SRY/sex chromosome": "SRY|sex chromosome|Y chromosome",
-  "immune": "immun|inflammat",
-  "other hormones": "testosterone|progesterone|androgen",
-  "BMPR2": "BMPR2"
- },
- "Q4": {
-  "monocrotaline": "monocrotaline",
-  "hypoxia": "hypoxia",
-  "Sugen/hypoxia": "Sugen|SU5416",
-  "genetic models": "transgenic|knockout|Bmpr2",
-  "reversibility": "reversib",
-  "strain": "strain"
- },
- "Q5": {
-  "PCLS": "precision.cut|PCLS",
-  "donor": "donor",
-  "viability": "viabilit",
-  "culture": "culture",
-  "histology": "histolog|immunostain|staining",
-  "drug testing": "drug|treatment"
- },
- "Q6": {
-  "H2FPEF": "H2FPEF",
-  "HFA-PEFF": "HFA.PEFF",
-  "natriuretic": "natriuretic",
-  "E/e'": "E/e",
-  "35 mmHg": "35\\\\s*mm\\\\s*Hg",
-  "LVEF threshold": "(≥|>)\\\\s*50",
-  "invasive/exercise": "invasive|catheter|exercise"
- },
- "Q7": {
-  "fatty acid": "fatty acid",
-  "glucose": "glucose",
-  "mitochondria": "mitochondri",
-  "insulin": "insulin",
-  "inflammation": "inflammat",
-  "amino acid": "amino acid",
-  "lipid": "lipid",
-  "obesity/diabetes": "obes|diabet"
- },
- "Q8": {
-  "hazard ratio": "hazard ratio",
-  "95% CI": "95%\\\\s*CI|confidence interval",
-  "follow-up": "follow.up|median",
-  "EMPEROR": "EMPEROR",
-  "DELIVER": "DELIVER",
-  "HFmrEF": "mildly reduced|HFmrEF",
-  "hospitalization": "hospitali"
- },
- "Q9": {
-  "MAPK": "MAPK",
-  "TGF-beta": "TGF",
-  "PDGF": "PDGF",
-  "MMP/TIMP": "MMP|TIMP",
-  "mechanotransduction": "mechano",
-  "microRNA": "microRNA|miR",
-  "inflammation": "inflammat",
-  "aldosterone": "aldosterone",
-  "cross-linking": "cross-link"
- },
- "Q10": {
-  "trigger": "trigger",
-  "substrate": "substrate",
-  "hypertrophy": "hypertroph",
-  "inflammation": "inflammat",
-  "oxidative stress": "oxidative",
-  "cell death": "apopto|cell death",
-  "microRNA": "microRNA|miR",
-  "conduction": "conduction",
-  "dilation": "dilat"
- }
+  "_note": "EVALUATION ONLY. Regexes for concepts named in the researcher's expected points; used to measure whether retrieval surfaces them. Never given to the planner or the answer step.",
+  "Q1": {
+    "endothelin": "endothelin",
+    "prostacyclin": "prostacyclin|prostanoid",
+    "NO-cGMP": "cGMP|guanylate",
+    "BMPR2/activin": "BMPR2|activin",
+    "Notch": "notch",
+    "ion channel": "ion channel|potassium channel|KCNK3",
+    "inflammation": "inflammat",
+    "epigenetic": "epigenetic",
+    "matrix remodeling": "extracellular matrix|matrix remodel",
+    "metabolism": "metabolic|metabolism|glycoly|mitochondri"
+  },
+  "Q2": {
+    "noncanonical": "noncanonical|non-canonical|Smad.independent|p38|MAPK",
+    "inflammation": "inflammat",
+    "apoptosis": "apopto",
+    "endothelial": "endothelial",
+    "smooth muscle": "smooth muscle",
+    "metabolic": "metabol"
+  },
+  "Q3": {
+    "estrogen": "estrogen|oestrogen",
+    "SRY/sex chromosome": "SRY|sex chromosome|Y chromosome",
+    "immune": "immun|inflammat",
+    "other hormones": "testosterone|progesterone|androgen",
+    "BMPR2": "BMPR2"
+  },
+  "Q4": {
+    "monocrotaline": "monocrotaline",
+    "hypoxia": "hypoxia",
+    "Sugen/hypoxia": "Sugen|SU5416",
+    "genetic models": "transgenic|knockout|Bmpr2",
+    "reversibility": "reversib",
+    "strain": "strain"
+  },
+  "Q5": {
+    "PCLS": "precision.cut|PCLS",
+    "donor": "donor",
+    "viability": "viabilit",
+    "culture": "culture",
+    "histology": "histolog|immunostain|staining",
+    "drug testing": "drug|treatment"
+  },
+  "Q6": {
+    "H2FPEF": "H2FPEF",
+    "HFA-PEFF": "HFA.PEFF",
+    "natriuretic": "natriuretic",
+    "E/e'": "E/e",
+    "35 mmHg": "35\\\\s*mm\\\\s*Hg",
+    "LVEF threshold": "(≥|>)\\\\s*50",
+    "invasive/exercise": "invasive|catheter|exercise"
+  },
+  "Q7": {
+    "fatty acid": "fatty acid",
+    "glucose": "glucose",
+    "mitochondria": "mitochondri",
+    "insulin": "insulin",
+    "inflammation": "inflammat",
+    "amino acid": "amino acid",
+    "lipid": "lipid",
+    "obesity/diabetes": "obes|diabet"
+  },
+  "Q8": {
+    "hazard ratio": "hazard ratio",
+    "95% CI": "95%\\\\s*CI|confidence interval",
+    "follow-up": "follow.up|median",
+    "EMPEROR": "EMPEROR",
+    "DELIVER": "DELIVER",
+    "HFmrEF": "mildly reduced|HFmrEF",
+    "hospitalization": "hospitali"
+  },
+  "Q9": {
+    "MAPK": "MAPK",
+    "TGF-beta": "TGF",
+    "PDGF": "PDGF",
+    "MMP/TIMP": "MMP|TIMP",
+    "mechanotransduction": "mechano",
+    "microRNA": "microRNA|miR",
+    "inflammation": "inflammat",
+    "aldosterone": "aldosterone",
+    "cross-linking": "cross-link"
+  },
+  "Q10": {
+    "trigger": "trigger",
+    "substrate": "substrate",
+    "hypertrophy": "hypertroph",
+    "inflammation": "inflammat",
+    "oxidative stress": "oxidative",
+    "cell death": "apopto|cell death",
+    "microRNA": "microRNA|miR",
+    "conduction": "conduction",
+    "dilation": "dilat"
+  }
 }
