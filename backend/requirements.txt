@@ -2,6 +2,7 @@ fastapi
 uvicorn[standard]
 python-multipart
 pymupdf
+docling
 pymongo
 google-genai
 python-dotenv

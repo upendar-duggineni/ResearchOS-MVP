@@ -7,7 +7,7 @@ from pathlib import Path
 import boto3
 from dotenv import dotenv_values
 from pymongo import MongoClient, ReturnDocument
-from .ingestion_v3 import ingest
+from .ingestion_v4 import ingest, VERSION
 
 BASE = Path(__file__).resolve().parents[1]
 log = logging.getLogger(__name__)
@@ -26,7 +26,7 @@ def process_document(doc_id, kb):
         scope = {"_id":doc_id,"knowledge_base_id":kb}
         record = db.document_uploads.find_one_and_update(
             dict(scope, processing_status={"$in":["pending","failed"]}),
-            {"$set":{"processing_status":"extracting","embedded_chunks":0,"total_chunks":0,"error":None,"processing_version":"v3.1-production"}},
+            {"$set":{"processing_status":"extracting","embedded_chunks":0,"total_chunks":0,"error":None,"processing_version":VERSION}},
             return_document=ReturnDocument.AFTER)
         if not record:
             return
@@ -44,5 +44,5 @@ def process_document(doc_id, kb):
                 progress(processing_status="chunking")
                 ingest(db,cfg,path,record,doc_id,kb,progress)
         except Exception:
-            log.exception("V3 S3 ingestion failed for %s",doc_id)
+            log.exception("V4 upload ingestion failed for %s",doc_id)
             progress(processing_status="failed",error="Processing failed. Check backend logs and retry.")
