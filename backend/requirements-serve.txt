@@ -1,0 +1,14 @@
+# Runtime dependencies for the deployed question-answering API (Render).
+# Document ingestion (Docling and its large PyTorch stack) and the tests are NOT needed to answer questions:
+# install requirements.txt locally when you need to ingest PDFs.
+fastapi
+uvicorn[standard]
+python-multipart
+pymongo[srv]
+google-genai
+python-dotenv
+defusedxml
+httpx
+anthropic
+pymupdf
+boto3
