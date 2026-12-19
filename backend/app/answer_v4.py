@@ -481,7 +481,7 @@ def _answer(question, limit, publication_ids, debug, history, prompt_version, fr
             if _limit_error(exc):
                 raise
             diag_v4.put(recover={"error": f"{type(exc).__name__}: {str(exc)[:160]}"})
-    claim_log, quote_stats = [], {"ok": 0, "unknown_evidence_id": 0, "too_short": 0, "not_verbatim": 0}
+    claim_log, quote_stats = [], {"ok": 0, "unknown_evidence_id": 0, "too_short": 0, "not_verbatim": 0, "non_substantive": 0}
 
     # 1) local verbatim check
     checked, dropped = [], 0
@@ -491,7 +491,9 @@ def _answer(question, limit, publication_ids, debug, history, prompt_version, fr
             for ev in (c.get("evidence") or []) if isinstance(c, dict) else []:
                 src = evidence.get(ev.get("id")) if isinstance(ev, dict) else None
                 q = ev.get("quote") if isinstance(ev, dict) else None
-                if src and isinstance(q, str) and len(norm(q)) >= prompts.MIN_QUOTE_CHARS and norm(q) in norm(src["text"]):
+                if src and isinstance(q, str) and rv.is_glossary(q) or (src and rv.is_glossary(src["text"])):
+                    why = "non_substantive"      # an abbreviation list, contents line or heading chain cannot establish a claim
+                elif src and isinstance(q, str) and len(norm(q)) >= prompts.MIN_QUOTE_CHARS and norm(q) in norm(src["text"]):
                     good.append({"id": src["id"], "quote": q})
                     why = "ok"
                 else:

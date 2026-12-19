@@ -33,12 +33,37 @@ BOILERPLATE = re.compile(r"^\s*(?:all authors\b|the authors? (?:declare|have no|
                          r"supplementary (?:data|material)|this (?:article|work) is licensed|open access|copyright|correspondence)", re.I)
 
 
+ABBR_SEGMENT = re.compile(r"\s*[^\s,;]{2,12},\s+\S")                       # "ERA, endothelin receptor antagonist"
+ABBR_ROW = re.compile(r"^[A-Za-z0-9\-/]{2,10}\s+[A-Z][a-z]+(?:[\s\-][a-z]+){1,6}$")  # table row "ERA Endothelin receptor antagonist"
+TOC_LEADER = re.compile(r"\.{4,}\s*\d|(?:\.\s){5,}\d")                       # contents line "6.3.3 Calcium channel blockers ..... 3663"
+
+
+def is_glossary(text):
+    """True for text that only LISTS names and cannot support a scientific claim: an abbreviation list, an
+    abbreviation table row, a contents line, or a chain of headings. Structural patterns only, no domain terms."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    segments = [s for s in t.split(";") if s.strip()]
+    if len(segments) >= 4 and ABBR_SEGMENT.match(segments[0]) and sum(bool(ABBR_SEGMENT.match(s)) for s in segments) >= 0.7 * len(segments):
+        return True                                                       # abbreviation list
+    if TOC_LEADER.search(t):
+        return True                                                       # table of contents
+    if len(t) < 70 and ABBR_ROW.match(t) and re.search(r"[A-Z]{2}", t.split()[0]):
+        return True                                                       # abbreviation table row
+    if t.count(" \u00b7 ") >= 4 and not re.search(r"[.!?]\s+[A-Z]", t):
+        return True                                                       # breadcrumb or heading chain
+    return False
+
+
 def is_noise(d):
-    """Reference-list entries and publication boilerplate (prose only). Conservative:
-    tables and figure captions are never filtered."""
+    """Reference-list entries, publication boilerplate and glossary-type text (abbreviation lists, contents lines,
+    heading chains). Conservative: other tables and figure captions are never filtered."""
+    t = d.get("text") or ""
+    if is_glossary(t):
+        return True
     if d.get("kind") != "scientific_prose":
         return False
-    t = d.get("text") or ""
     if BOILERPLATE.match(t) and len(t.split()) < 120:
         return True
     if len(AUTHOR_LIST.findall(t)) >= 5 or len(JOURNAL_REF.findall(t)) >= 3:

@@ -6,9 +6,9 @@
     "NO-cGMP": "cGMP|guanylate",
     "BMPR2/activin": "BMPR2|activin",
     "Notch": "notch",
-    "ion channel": "ion channel|potassium channel|KCNK3",
+    "ion channel": "ion channel|potassium channel|KCNK3|calcium channel",
     "inflammation": "inflammat",
-    "epigenetic": "epigenetic",
+    "epigenetic": "epigenetic|microRNA|miRNA|miR-\\d",
     "matrix remodeling": "extracellular matrix|matrix remodel",
     "metabolism": "metabolic|metabolism|glycoly|mitochondri"
   },

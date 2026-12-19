@@ -31,15 +31,18 @@ ap.add_argument("--only", nargs="*")
 ap.add_argument("--no-judge", action="store_true")
 ap.add_argument("--prompt", choices=list(prompts.VERSIONS), help="run with this prompt version (default: V4_PROMPT_VERSION)")
 ap.add_argument("--compare", action="store_true", help="compare v1 and v2 on the same frozen evidence")
+ap.add_argument("--recover-compare", action="store_true", help="compare the unused-passage recovery step off vs on (stage 2b) on the same frozen evidence")
 ap.add_argument("--coverage-compare", action="store_true", help="compare coverage check off vs on (stage 3) on the same frozen evidence")
 ap.add_argument("--repeat", type=int, default=1, help="runs per question and version (averages out model noise)")
 ap.add_argument("--evidence", default=str(ROOT / "benchmarks/evidence/frozen.json"), help="frozen evidence file for --compare")
 ap.add_argument("--use-cache", action="store_true", help="allow saved answers (off by default so every run is measured fresh)")
 ap.add_argument("--dry-run", action="store_true", help="print the plan and rough call counts; make no API calls")
 args = ap.parse_args()
-if args.coverage_compare:
+if args.coverage_compare or args.recover_compare:
     args.compare = True
-VARIANTS = [("cov-off", False), ("cov-on", True)] if args.coverage_compare else [(v, None) for v in prompts.VERSIONS]
+RECOVER = {"recover-off": False, "recover-on": True}
+VARIANTS = ([("recover-off", False), ("recover-on", False)] if args.recover_compare
+            else [("cov-off", False), ("cov-on", True)] if args.coverage_compare else [(v, None) for v in prompts.VERSIONS])
 if not args.use_cache:
     os.environ["V4_CACHE"] = "off"      # rv.cfg() lets the environment override .env
 
@@ -70,10 +73,10 @@ def score(q, r):
     return sc, round(sum(s["score"] for s in sc) / (2 * len(q["expected_points"])), 2)
 
 
-def run_one(q, version=None, frozen=None, coverage=None, label=None):
+def run_one(q, version=None, frozen=None, coverage=None, label=None, recover=None):
     t0 = time.time()
     try:
-        r = answer_question(q["question"], prompt_version=version, frozen=frozen, coverage=coverage)
+        r = answer_question(q["question"], prompt_version=version, frozen=frozen, coverage=coverage, recover=recover)
     except Exception as exc:
         if is_limit(exc):
             raise StopRun(f"{type(exc).__name__}: {str(exc)[:200]}")
@@ -159,7 +162,7 @@ try:
         for rep in range(args.repeat):
             for q in data:
                 for v, cov in VARIANTS:
-                    row = run_one(q, version=None if cov is not None else v, frozen=frozen[q["id"]], coverage=cov, label=v)
+                    row = run_one(q, version=None if cov is not None else v, frozen=frozen[q["id"]], coverage=cov, label=v, recover=RECOVER.get(v))
                     row["repeat"] = rep + 1
                     results.append(row)
                     line(row, f"[{v} r{rep + 1}] ")

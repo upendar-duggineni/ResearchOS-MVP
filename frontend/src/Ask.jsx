@@ -36,14 +36,15 @@ function csv(r){
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click()}
 function pageText(x){return x.page_candidates?(x.page_verified?' · PDF page '+x.page_candidates.join(', '):' · page ≈ '+x.page_candidates.join(', ')+' (unverified)'):''}
 function EvidenceTable({rows}){
- const dash=<span className="na" title="not stated in the cited passage">—</span>;
  const span={};rows.forEach(r=>{span[r.claim_id]=(span[r.claim_id]||0)+1});const seen={};
- return <div className="evwrap"><table className="evtable"><thead><tr><th>#</th><th>Claim</th>{FIELDS.map(f=><th key={f[0]}>{f[1]}</th>)}<th>Exact evidence · PMID / DOI · section / page</th></tr></thead>
-  <tbody>{rows.map(row=>{const first=!seen[row.claim_id];seen[row.claim_id]=true;const x=row.source||{};
+ const details=row=>FIELDS.filter(f=>f[0]!=='study_type'&&row[f[0]]);
+ return <div className="evwrap"><table className="evtable"><thead><tr><th>#</th><th>Claim</th><th>Study type</th><th>Study details</th><th>Exact evidence · PMID / DOI · section / page</th></tr></thead>
+  <tbody>{rows.map(row=>{const first=!seen[row.claim_id];seen[row.claim_id]=true;const x=row.source||{};const d=details(row);
    return <tr key={row.record_id} className={first?'evfirst':''}>
-    {first&&<td rowSpan={span[row.claim_id]}>{row.claim_id}</td>}{first&&<td rowSpan={span[row.claim_id]}>{row.claim}</td>}
-    {FIELDS.map(f=><td key={f[0]}>{row[f[0]]||dash}</td>)}
-    <td><blockquote>{x.quote}</blockquote>
+    {first&&<td rowSpan={span[row.claim_id]}>{row.claim_id}</td>}{first&&<td rowSpan={span[row.claim_id]} className="evclaim">{row.claim}</td>}
+    <td className="evtype">{row.study_type||<span className="na">—</span>}</td>
+    <td className="evdet">{d.length?d.map(f=><div key={f[0]}><b>{f[1]}:</b> {row[f[0]]}</div>):<span className="na" title="no study details stated in the cited passage">not stated</span>}</td>
+    <td className="evsrc"><blockquote>{x.quote}</blockquote>
      <small>{x.pmid?<a href={'https://pubmed.ncbi.nlm.nih.gov/'+x.pmid+'/'} target="_blank" rel="noreferrer">PMID {x.pmid}</a>:'no PMID'}{x.doi?<> · <a href={'https://doi.org/'+x.doi} target="_blank" rel="noreferrer">DOI {x.doi}</a></>:null}{x.title?<> · {x.title}</>:null}{x.publication_type?' · '+x.publication_type:''}{x.section?' · '+x.section:''}{pageText(x)}</small></td></tr>})}</tbody></table></div>
 }
 function Result({r,t}){
