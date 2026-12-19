@@ -283,9 +283,9 @@ def _present(question, claims, evidence, version, entail):
     with ThreadPoolExecutor(max_workers=2) as ex:
         f_sum = ex.submit(llm, prompts.summary(version), {"question": question, "claims": numbered}, 4096, 5, "summary")
         recs = answer_format.records(claims)
-        fields_data = {"records": [{"i": r, "claim": c["text"], "quote": e["quote"], "passage": e["id"]}
-                                   for r, (n, c, e) in enumerate(recs, 1)],
-                       "passages": {i: evidence[i]["text"] for i in cited}}
+        fields_data = {"records": [{"i": r, "claim": c["text"], "quote": e["quote"],
+                                    "passage": answer_format.passage_window(evidence[e["id"]]["text"], e["quote"], norm)}
+                                   for r, (n, c, e) in enumerate(recs, 1)]}
 
         def fields_call():      # the model occasionally returns no rows at all: ask once more before giving up
             for _ in range(2):
@@ -293,7 +293,7 @@ def _present(question, claims, evidence, version, entail):
                 if isinstance(out, dict) and isinstance(out.get("fields"), list) and out["fields"]:
                     return out
             return out
-        f_fld = ex.submit(fields_call)
+        f_fld = ex.submit(fields_call) if prompts.fields_enabled(rv.cfg()) else None
         try:
             raw_summary = f_sum.result()
         except Exception as exc:
@@ -301,7 +301,7 @@ def _present(question, claims, evidence, version, entail):
                 raise
             raw_summary, info["summary_error"] = {}, f"{type(exc).__name__}: {str(exc)[:160]}"
         try:
-            raw_fields = f_fld.result()
+            raw_fields = f_fld.result() if f_fld else {}
         except Exception as exc:
             if _limit_error(exc):
                 raise

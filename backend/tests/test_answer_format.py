@@ -81,7 +81,7 @@ def test_markdown_puts_the_answer_first():
     titles = {"established": "Established evidence", "emerging": "Emerging", "contradictions_limitations": "Limits"}
     md = af.markdown(summary, CLAIMS, titles, af.CURRENCY_NOTE)
     assert md.startswith("## Answer\nDrug A lowered hospitalisation.[1]")
-    assert md.index("## Answer") < md.index("## Established evidence") < md.index("## Currency note")
+    assert md.index("## Answer") < md.index("## Currency note") < md.index("## Established evidence")   # the note sits right under the answer
     assert af.markdown([], CLAIMS, titles, None).startswith("## Established evidence")   # no summary: findings only
 
 
@@ -91,7 +91,8 @@ def test_present_end_to_end_with_a_misbehaving_model(monkeypatch):
             return {"paragraphs": [[{"text": "Drug A lowered hospitalisation by 26%.", "claims": [1]},
                                     {"text": "Drug A lowered mortality by 90%.", "claims": [1]}],      # invented number
                                    [{"text": "Mice developed vascular remodelling.", "claims": [2]}]]}
-        assert [r["passage"] for r in data["records"]] == ["E1", "E3", "E2", "E2"]    # one record per claim x quote
+        assert [r["passage"] for r in data["records"]] == [EVIDENCE[i]["text"] for i in ("E1", "E3", "E2", "E2")]   # one record per claim x quote,
+        assert "passages" not in data                                                                  # each with its OWN passage text
         return {"fields": [{"i": 1, "disease": "heart failure", "model_species": "rats"},               # 'rats' is not in E1
                            {"i": 3, "model_species": "Knockout mice"}]}
     monkeypatch.setattr(av, "llm", fake_llm)
@@ -130,3 +131,18 @@ def test_recover_reviews_only_passages_no_claim_uses(monkeypatch):
     monkeypatch.setattr(av, "llm", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no call expected")))
     all_used = {"sections": {"x": [{"text": "t", "evidence": [{"id": i, "quote": "q"} for i in evidence]}]}}
     assert av.recover_unused("q", all_used, evidence, "v1", "kb")["added_claims"] == 0
+
+
+def test_passage_window_sends_only_text_around_the_quote():
+    text = ("Intro sentence about something else. " * 40) + "Mice given drug A showed reduced pressure. " + ("Later sentence. " * 60)
+    quote = "Mice given drug A showed reduced pressure."
+    w = af.passage_window(text, quote, lambda s: " ".join(s.split()).lower())
+    assert quote in w and len(w) < len(text) / 2 and w in text
+    assert af.passage_window("short passage with the quote inside", "the quote", lambda s: s) == "short passage with the quote inside"
+    assert len(af.passage_window("x " * 5000, "not there", lambda s: s)) <= 1400       # unlocatable quote: capped start
+
+
+def test_study_details_step_can_be_switched_off():
+    from app import prompts
+    assert prompts.fields_enabled({}) is True and prompts.fields_enabled({"V4_FIELDS": "off"}) is False
+    assert prompts.fields_enabled({"V4_FIELDS": "on"}) is True

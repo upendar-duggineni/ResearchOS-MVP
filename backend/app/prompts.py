@@ -155,14 +155,21 @@ FIELD_NAMES = ("disease", "model_species", "cell_tissue", "target_pathway", "int
 FIELD_MAX_WORDS = 12
 
 _SUMMARY_V1 = (RULES_V1 + "Write the direct answer to the question from the numbered, already verified claims, and from nothing "
-               "else. Write one short paragraph for each distinct part of the question (at most 5 paragraphs, most important "
-               "first); each paragraph is a list of 1 to 4 items, and each item is ONE sentence of at most 45 words. Every "
+               "else. Keep the whole answer short and complete: about 150 to 250 words in total. Write one short paragraph for "
+               "each distinct part of the question (at most 4 paragraphs, most important first); each paragraph is a list of "
+               "1 to 3 items, and each item is ONE sentence of at most 40 words that groups related claims instead of "
+               "repeating them. Cover every distinct part of the question that the claims support; leave out detail that the "
+               "evidence table already holds. Every "
                "sentence must be fully supported by the claims it names: list their numbers in \"claims\". Keep every qualifier of those claims: species, human or animal, in vitro, "
                "population, model and scope. Present claims from section \"established\" as established and claims from "
                "section \"emerging\" as emerging or experimental. Do not add facts, numbers, names or identifiers that are not "
                "in the claims, and do not strengthen causality. If claims in \"contradictions_limitations\" show conflicting "
                "findings or important limitations, give them a final paragraph and name the difference (model, population, "
-               "design, endpoint); do not force agreement. Do not write claim numbers, PMIDs or DOIs inside a sentence. "
+               "design, endpoint); do not force agreement. Say what kind of evidence stands behind a statement whenever the claims "
+               "differ in it (human clinical, human observational, animal, in vitro, review), in plain words, so that opposite "
+               "results from different models are visible in the text. When the claims show how the area is moving, for example "
+               "from established to emerging approaches or from one mechanism to another, state that in one closing sentence of "
+               "the first paragraph, and only if the cited claims show it; never add outside knowledge. Do not write claim numbers, PMIDs or DOIs inside a sentence. "
                "Return {\"paragraphs\": [[{\"text\": string, \"claims\": [number]}]]}.")
 
 _FIELDS_V1 = (RULES_V1 + "Each numbered record is one claim together with ONE of its evidence quotes and that quote's passage. "
@@ -173,58 +180,18 @@ _FIELDS_V1 = (RULES_V1 + "Each numbered record is one claim together with ONE of
               "Return {\"fields\": [{\"i\": number, " + ", ".join(f'\"{f}\": string' for f in FIELD_NAMES) + "}]}.")
 
 
-# --------------------------------------------------------------------------- stage 3: coverage check (optional)
-# Generic by design: the model lists, for THIS question, what the draft leaves out. No topic, keyword or answer
-# content lives here. The fill call reuses the claim-writing prompt (same rules, same JSON) plus one instruction.
-_GAPS_V1 = (RULES_V1 + "You are checking whether a draft answer covers the whole question. You get the question and the "
-            "claims already written, plus 'passage_topics': for every passage retrieved for this question, its first words and "
-            "its most distinctive terms. List the distinct aspects of the question that the draft does NOT cover yet and "
-            "that the retrieved evidence appears able to address (judge this from passage_topics), or that a careful "
-            "scientific answer would normally address (for example a mechanism, pathway, population, outcome, numerical "
-            "result, model, method, limitation or comparison that the question names or clearly implies). Only list "
-            "aspects that belong to the question. For each, write a short, precise search query in scientific terminology "
-            "that would find evidence for it. "
-            f"List at most {COVERAGE_MAX_GAPS} aspects, the most important first, and none if the draft already covers the "
-            "question. Do not answer the question and do not add facts. "
-            "Return {\"gaps\": [{\"aspect\": string, \"query\": string}]}.")
-
-_GAPFILL_ADD = (" This call fills gaps in a draft answer. Write claims ONLY for the aspects listed in 'gaps', and only where the "
-                "supplied evidence supports them; skip any aspect the evidence does not address. Do not repeat anything in "
-                "'already_written'. Add \"aspect\": the aspect text, copied exactly, to every claim.")
-
-
-# --------------------------------------------------------------------------- answer format (presentation of verified claims)
-# These two steps run AFTER the claims are verified. They only re-present verified claims, so the claim prompts
-# above (v1/v2) are unchanged and benchmark runs stay comparable. Generic: no topic, question or answer content.
-FORMAT_VERSION = "answer-format-2"     # part of the answer-cache key: a format change invalidates saved answers
-
-FIELD_NAMES = ("disease", "model_species", "cell_tissue", "target_pathway", "intervention", "comparator", "outcome",
-               "limitations")
-FIELD_MAX_WORDS = 12
-
-_SUMMARY_V1 = (RULES_V1 + "Write the direct answer to the question from the numbered, already verified claims, and from nothing "
-               "else. Write one short paragraph for each distinct part of the question (at most 5 paragraphs, most important "
-               "first); each paragraph is a list of 1 to 4 items, and each item is ONE sentence of at most 45 words. Every "
-               "sentence must be fully supported by the claims it names: list their numbers in \"claims\". Keep every qualifier of those claims: species, human or animal, in vitro, "
-               "population, model and scope. Present claims from section \"established\" as established and claims from "
-               "section \"emerging\" as emerging or experimental. Do not add facts, numbers, names or identifiers that are not "
-               "in the claims, and do not strengthen causality. If claims in \"contradictions_limitations\" show conflicting "
-               "findings or important limitations, give them a final paragraph and name the difference (model, population, "
-               "design, endpoint); do not force agreement. Do not write claim numbers, PMIDs or DOIs inside a sentence. "
-               "Return {\"paragraphs\": [[{\"text\": string, \"claims\": [number]}]]}.")
-
-_FIELDS_V1 = (RULES_V1 + "For each numbered claim, extract the study details that its passages state. Fields: "
-              + ", ".join(FIELD_NAMES) + ". Each value is a short phrase (at most "
-              + str(FIELD_MAX_WORDS) + " words) copied EXACTLY, character for character, from one of that claim's passages, or an "
-              "empty string when the passages do not state it. Never infer, translate, abbreviate or combine. "
-              "Return {\"fields\": [{\"i\": number, " + ", ".join(f'\"{f}\": string' for f in FIELD_NAMES) + "}]}.")
-
 
 # --------------------------------------------------------------------------- stage 2b: recover unused passages (optional)
 # Measured on a benchmark question with frozen evidence: findings that were in the model's context were left out of the
 # claims in 3 of 3 runs (the writer goes deep on the dominant mechanism and skips brief mentions), and neither prompt v2
 # nor the coverage check changed that. This step reviews ONLY the retrieved passages that no claim uses.
 RECOVER_MAX_PASSAGES = 20     # most passages reviewed in this step (retrieval order); bounds latency and cost
+
+
+def fields_enabled(cfg):
+    """V4_FIELDS=on|off (default on): extract per-record study details for the evidence table. Off saves one model call
+    per answer; the table then lists claim, study type and exact evidence only."""
+    return str(cfg.get("V4_FIELDS") or "on").strip().lower() not in ("off", "0", "false", "no")
 
 
 def recover_enabled(cfg):

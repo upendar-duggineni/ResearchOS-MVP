@@ -6,6 +6,14 @@ function Refs({nums,citations,t}){
  return <>{nums.map(n=>{const c=citations.find(x=>x.ref===n);return <a key={n} className="cite" href={'#cite-'+t+'-'+n} title={c?((c.metadata&&c.metadata.title?c.metadata.title+' — ':'')+'PMID '+c.pmid):''}>[{n}]</a>})}</>
 }
 
+function Proof({claims,rows}){
+ const mine=(rows||[]).filter(x=>(claims||[]).includes(x.claim_id));
+ if(!mine.length)return null;
+ const papers=new Set(mine.map(x=>(x.source||{}).pmid||(x.source||{}).publication_id)).size;
+ return <details className="proof"><summary>{mine.length} quote{mine.length>1?'s':''} · {papers} paper{papers>1?'s':''}</summary>
+  {mine.map((x,i)=>{const s=x.source||{};return <blockquote key={i}>{s.quote}<small>{s.pmid?'PMID '+s.pmid:'upload'}{s.section?' · '+s.section:''}{s.publication_type?' · '+s.publication_type:''}{x.study_type?' · evidence: '+x.study_type:''}</small></blockquote>})}</details>
+}
+
 function summaryText(r){return (r.summary||[]).map(p=>p.map(s=>s.text+s.citations.map(n=>'['+n+']').join('')).join(' ')).join('\n\n')}
 function plain(r){
  let out=r.question+'\n';
@@ -57,16 +65,17 @@ function Result({r,t}){
    {r.usage&&<small className="usage"> · {r.usage.cached?'saved answer · 0 tokens':((r.usage.total_tokens||0).toLocaleString()+' tokens · '+r.usage.seconds+'s')}</small>}</div>
   {r.standalone_question&&r.standalone_question!==r.question&&<p className="hint">Interpreted as: {r.standalone_question}</p>}
   {r.status!=='supported'&&<p>{r.answer}</p>}
-  {(r.summary||[]).length>0&&<section className="summary"><h3>Answer</h3>{r.summary.map((p,i)=><p key={i}>{p.map((x,j)=><span key={j}>{x.text} <Refs nums={x.citations} citations={cites} t={t}/> </span>)}</p>)}</section>}
+  {(r.summary||[]).length>0&&<section className="summary"><h3>Answer</h3>{r.summary.map((p,i)=><p key={i}>{p.map((x,j)=><span key={j}>{x.text} <Refs nums={x.citations} citations={cites} t={t}/> <Proof claims={x.claims} rows={r.evidence_table}/> </span>)}</p>)}</section>}
+  {r.currency_note&&<p className="currency" role="note"><strong>Currency note.</strong> {r.currency_note}</p>}
+  {(r.claims||[]).length>0&&<details className="findings"><summary>Verified findings by evidence level ({(r.claims||[]).length})</summary>
   {SECTIONS.map(([key,title])=>{const items=(r.claims||[]).filter(c=>c.section===key);if(!items.length)return null;
    return <section key={key}><h3>{title}</h3><ul className="claims">{items.map((c,i)=><li key={i}>
     {c.text} {c.evidence_type&&<span className="etype">{c.evidence_type}</span>} <Refs nums={c.citations} citations={cites} t={t}/>
-    <details><summary>Supporting quotes ({(c.evidence||[]).length})</summary>{c.evidence.map((e,j)=><blockquote key={j}>{e.quote}</blockquote>)}</details></li>)}</ul></section>})}
-  {r.currency_note&&<p className="currency" role="note"><strong>Currency note.</strong> {r.currency_note}</p>}
-  {(r.evidence_table||[]).length>0&&<section><h3>Evidence table</h3><details className="evdetails" open><summary>{new Set(r.evidence_table.map(x=>x.claim_id)).size} claims · {r.evidence_table.length} evidence records, each with its own exact quote, source and study details</summary><EvidenceTable rows={r.evidence_table}/></details></section>}
-  {cites.length>0&&<section><h3>Sources</h3><ol className="sources">{cites.map(c=><li key={c.ref} id={'cite-'+t+'-'+c.ref} value={c.ref}>
+    <details><summary>Supporting quotes ({(c.evidence||[]).length})</summary>{c.evidence.map((e,j)=><blockquote key={j}>{e.quote}</blockquote>)}</details></li>)}</ul></section>})}</details>}
+  {(r.evidence_table||[]).length>0&&<section><h3>Evidence table</h3><details className="evdetails"><summary>{new Set(r.evidence_table.map(x=>x.claim_id)).size} claims · {r.evidence_table.length} evidence records, each with its own exact quote, source and study details</summary><EvidenceTable rows={r.evidence_table}/></details></section>}
+  {cites.length>0&&<section><details className="evdetails"><summary>Sources ({cites.length})</summary><ol className="sources">{cites.map(c=><li key={c.ref} id={'cite-'+t+'-'+c.ref} value={c.ref}>
    <Source c={c}/>
-   <details><summary>Passages</summary><ul className="passages">{c.passages.map((p,i)=><li key={i}><small>{p.kind.replace(/_/g,' ')}{p.section?' · '+p.section:''}{p.page_candidates?(p.page_verified?' · PDF page '+p.page_candidates.join(', '):' · page ≈ '+p.page_candidates.join(', ')+' (unverified)'):''}</small></li>)}</ul></details></li>)}</ol></section>}
+   <details><summary>Passages</summary><ul className="passages">{c.passages.map((p,i)=><li key={i}><small>{p.kind.replace(/_/g,' ')}{p.section?' · '+p.section:''}{p.page_candidates?(p.page_verified?' · PDF page '+p.page_candidates.join(', '):' · page ≈ '+p.page_candidates.join(', ')+' (unverified)'):''}</small></li>)}</ul></details></li>)}</ol></details></section>}
   <div className="actions"><button onClick={()=>navigator.clipboard.writeText(plain(r))}>Copy answer</button><button onClick={()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));a.download='answer.json';a.click()}}>Download JSON</button>{(r.evidence_table||[]).length>0&&<button onClick={()=>download('evidence-table.csv',csv(r),'text/csv')}>Download evidence table (CSV)</button>}</div>
   <details><summary>How this was retrieved</summary><p className="hint">Search queries:</p><ul>{(r.queries||[]).map((q,i)=><li key={i}>{q}</li>)}</ul></details>
  </div>

@@ -72,6 +72,24 @@ def check_fields(raw, passages, norm):
     return out
 
 
+def passage_window(text, quote, norm, radius=350):
+    """The part of a passage the study-details step needs: the quote and about `radius` characters either side, cut at
+    word boundaries. A passage that is short already, or a quote that cannot be located, is sent whole (capped).
+    Only the text SENT to the model shrinks; a value is still accepted only if it appears in the full passage."""
+    text = text or ""
+    if len(text) <= 2 * radius + len(quote or ""):
+        return text
+    at = text.find(quote or "")
+    if at < 0 or not quote:
+        return text[:4 * radius]           # quote only matches after normalisation: send the start of the passage, capped
+    lo, hi = max(0, at - radius), min(len(text), at + len(quote) + radius)
+    if lo:
+        lo = text.find(" ", lo) + 1 or lo
+    if hi < len(text):
+        hi = text.rfind(" ", at + len(quote), hi) if text.rfind(" ", at + len(quote), hi) > 0 else hi
+    return text[lo:hi]
+
+
 def currency_note(question, claims):
     """The note, when the question or the verified claims concern trials, approvals, guidelines or patents."""
     text = (question or "") + " " + " ".join(c["text"] for c in claims)
@@ -104,11 +122,14 @@ def evidence_table(claims, evidence, fields, metadata_for):
 
 
 def markdown(summary, claims, titles, note):
-    """The plain-text answer: the direct answer first, then findings by evidence level, then the currency note."""
+    """The plain-text answer: the direct answer, the currency note, then the verified findings by evidence level."""
     parts = []
     if summary:
         parts.append("## Answer\n" + "\n\n".join(
             " ".join(s["text"] + "".join(f"[{r}]" for r in s["citations"]) for s in para) for para in summary))
+    if note and summary:
+        parts.append("## Currency note\n" + note)       # right under the answer: approvals and trials change over time
+        note = None
     for sec, title in titles.items():
         items = [c for c in claims if c["section"] == sec]
         if items:

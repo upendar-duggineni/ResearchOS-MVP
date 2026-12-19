@@ -35,3 +35,9 @@
 .evtable th:nth-child(1){width:34px}.evtable th:nth-child(2){width:25%}.evtable th:nth-child(3){width:84px}.evtable th:nth-child(4){width:20%}.evtable th{white-space:normal}.evdet div{margin-bottom:3px}.evdet b{color:#475569;font-weight:600}.evtype{color:#334155}.evtable .na{color:#94a3b8}.evsrc{margin-bottom:8px}.evsrc blockquote{margin:0 0 4px;padding:6px 8px;font-size:12px}
 .evdetails>summary{font-size:13px;color:#174b85;cursor:pointer}
 .evtable tr.evfirst td{border-top:2px solid #cbd5e1}
+
+.findings{margin:12px 0}.findings>summary{font-size:13px;color:#174b85;cursor:pointer}
+.currency{margin:8px 0}
+
+.proof{display:inline-block;vertical-align:baseline;margin:0 2px}.proof>summary{display:inline;font-size:11px;color:#64748b;cursor:pointer;border:1px solid #dbe3ec;border-radius:10px;padding:0 6px}
+.proof[open]{display:block;margin:4px 0 8px}.proof blockquote{margin:4px 0;padding:6px 8px;font-size:12px}.proof blockquote small{display:block;color:#64748b;margin-top:2px}
