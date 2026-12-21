@@ -2,7 +2,7 @@ import React,{useState,useEffect} from 'react';
 import {createRoot} from 'react-dom/client';
 import Ask from './Ask.jsx';
 import './style.css';
-const API=import.meta.env.VITE_API_URL||'http://localhost:8000';
+const API=(import.meta.env.VITE_API_URL||'http://localhost:8000').trim().replace(/\/+$/,'');   // a trailing slash would make //v4/... and a 404
 let teamAuth='';
 async function request(path,options){
  const r=await fetch(API+path,{...options,headers:{...options?.headers,...(teamAuth?{Authorization:teamAuth}:{})}});
