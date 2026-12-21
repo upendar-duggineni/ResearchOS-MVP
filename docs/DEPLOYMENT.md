@@ -30,4 +30,4 @@ Off by default; nothing is sent. To switch it on, set these in Render's environm
 `V4_CACHE=off` and `V4_DIAG=off` keep answers and per-question diagnostics off the server disk. The usage log keeps only question text and token counts, and Render's disk is wiped on every deploy.
 
 ## Not part of the deployed service
-PDF upload and ingestion need Docling, which `requirements-serve.txt` leaves out on purpose. Ingest locally, then deploy. The upload routes stay behind the same password.
+The service has no upload routes. Ingestion (Docling) runs locally via `backend/scripts/pipeline/`, which `requirements-serve.txt` leaves out on purpose.

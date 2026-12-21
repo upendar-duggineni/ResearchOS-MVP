@@ -50,14 +50,16 @@ backend/app/retrieval_v4.py     search: vector + BM25, fusion, noise filter
 backend/app/answer_v4.py        answer pipeline: plan, claims, verify, assemble
 backend/app/prompts.py          every LLM prompt (v1 original, v2 upgraded)
 backend/data/publication_metadata.json   title/authors/journal/year/DOI/PMCID for the 18 PMIDs
-backend/app/main.py             FastAPI routes (/v4/chat, /v4/publications, /health)
+backend/app/main.py             FastAPI routes (/v4/chat, /v4/publications, /v4/feedback, /v4/usage, /health)
+backend/app/feedback_v4.py      researcher feedback on answers, stored in Atlas (feedback_v4)
+backend/app/tracing.py          optional LangSmith tracing (off by default, content hidden)
 backend/benchmarks/             researcher's 10 questions + scored run results
 backend/scripts/benchmark_researcher_qa.py   scores the system against the 10 questions
 backend/scripts/check_gemini.py   checks the Gemini key works for search and answer writing
 backend/scripts/show_diagnostics.py   prints what happened at each stage for the latest question
 backend/app/diag_v4.py          per-question diagnostics log (backend/logs/diagnostics.jsonl; V4_DIAG=off disables)
 backend/scripts/pipeline/       scripts that built the data in MongoDB (re-run only to rebuild)
-backend/app/ (other files)      legacy V2/V3 code, unused by the UI
+backend/app/ingestion_v4.py    Docling chunking library (no route calls it; used by pipeline scripts)
 frontend/src/                   Ask.jsx (the app), main.jsx (connection + login)
 ```
 

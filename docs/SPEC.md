@@ -8,7 +8,7 @@ It must work for any question, not only the 10 below.
 ## 2. Scope
 - Corpus: 18 PDFs (PMIDs listed in `backend/app/` publication mapping; served at `GET /v4/publications`).
 - Users: the research team (shared password).
-- Out of scope for now: uploading new documents, page-level citations, multi-language, user accounts.
+- Out of scope for now: uploading new documents (the upload routes were removed), page-level citations, multi-language, user accounts.
 
 ## 3. Researcher rules (from the researcher's knowledge pack)
 1. Never fabricate a PMID, DOI, quote or page number.

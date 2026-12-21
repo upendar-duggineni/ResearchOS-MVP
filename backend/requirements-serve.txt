@@ -3,13 +3,8 @@
 # install requirements.txt locally when you need to ingest PDFs.
 fastapi
 uvicorn[standard]
-python-multipart
 pymongo[srv]
 google-genai
 python-dotenv
-defusedxml
-httpx
 anthropic
-pymupdf
-boto3
 langsmith

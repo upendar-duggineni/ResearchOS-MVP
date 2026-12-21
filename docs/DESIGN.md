@@ -65,7 +65,7 @@ evidence-type tags and expandable quotes, sources grouped by PMID, copy/download
 - No automated tests for the new modules (offline checks exist only in a scratch folder); the usage log has not yet recorded real runs.
 - The abstract, MeSH, licence and full-text URL are not stored. Embedding calls are not counted in the usage log (tiny).
 - Single shared password, no HTTPS or rate limiting; in-memory cache lost on restart.
-- Legacy V2/V3 modules in `backend/app/` remain; `main.py` still imports some of them.
+- The old V2/V3 modules and the S3/upload routes were removed; `main.py` serves only the V4 API.
 
 ## 7. Source PDFs and metadata
 The 18 source PDFs (`<PMID>.pdf`) are in `backend/knowledge_base`. The old 21-paper set and the `ResearchOS-V4` folder
