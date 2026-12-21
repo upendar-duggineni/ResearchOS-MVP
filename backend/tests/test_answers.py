@@ -63,3 +63,9 @@ def test_list_hides_the_body_and_bad_ids_are_404(monkeypatch):
     assert len(rows) == 1 and "result" not in rows[0] and rows[0]["question"] == "q1"
     assert c.get("/v4/answers/not-an-id").status_code == 404
     assert c.delete("/v4/answers/not-an-id").status_code == 404
+
+
+def test_browser_may_send_delete_across_origins():
+    c = TestClient(main.app)
+    r = c.options("/v4/answers/abc", headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "DELETE"})
+    assert r.status_code == 200 and "DELETE" in r.headers["access-control-allow-methods"]
