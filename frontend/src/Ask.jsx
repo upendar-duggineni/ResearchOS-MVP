@@ -109,6 +109,7 @@ function Result({r,t,request,q}){
 export default function Ask({request}){
  const [question,setQuestion]=useState(''),[busy,setBusy]=useState(false),[turns,setTurns]=useState([]),[secs,setSecs]=useState(0);
  const [hist,setHist]=useState(null),[histErr,setHistErr]=useState('');
+ function newChat(){setTurns([]);setQuestion('');setHist(null);setHistErr('')}
  async function toggleHistory(){
   if(hist){setHist(null);return}
   setHistErr('');
@@ -156,7 +157,7 @@ export default function Ask({request}){
    <form onSubmit={e=>{e.preventDefault();ask()}}>
     <textarea value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();ask()}}} placeholder="Ask about PAH, HFpEF, cardiac fibrosis, atrial fibrillation…  (Enter to send, Shift+Enter for a new line)" maxLength={4000}/>
     <div className="formfooter"><small>Answers are drawn only from the loaded publications.</small>
-     <span><button type="button" className="ghost" onClick={toggleHistory}>{hist?'Hide history':'History'}</button> {turns.length>0&&<button type="button" className="ghost" disabled={busy} onClick={()=>setTurns([])}>Clear conversation</button>} <button disabled={busy||!question.trim()}>{busy?'Working…':'Ask'}</button></span></div>
+     <span><button type="button" className="ghost" onClick={toggleHistory}>{hist?'Hide history':'History'}</button> <button type="button" className="ghost" disabled={busy||(!turns.length&&!question)} onClick={newChat}>New chat</button> <button disabled={busy||!question.trim()}>{busy?'Working…':'Ask'}</button></span></div>
    </form>
   </section>
  </div>
