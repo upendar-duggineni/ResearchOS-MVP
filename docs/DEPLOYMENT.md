@@ -16,6 +16,16 @@
 1. Vercel > Add New > Project > this repository > Root Directory `frontend`.
 2. Environment variable `VITE_API_URL` = the Render service address (no trailing slash). Vite reads it at build time, so redeploy after changing it.
 
+## Tracing and monitoring (optional, LangSmith)
+Off by default; nothing is sent. To switch it on, set these in Render's environment (or in `backend/.env` locally):
+* `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY=<your key>`; `LANGSMITH_PROJECT=researchos`.
+* `LANGSMITH_HIDE_CONTENT=true` (the default) sends only step names, timings, token counts and sizes: no question text,
+  no passages, no claims, no answers. Set it to `false` only for debugging with your own team: the full text of every
+  question and passage then goes to your LangSmith account.
+* Read the traces at smith.langchain.com > Projects > researchos: tokens, cost and seconds per question and per step
+  (`llm:plan`, `retrieve`, `llm:claims`, `llm:verify`, `llm:repair`, `llm:summary`, `llm:fields`), errors, and trends.
+* Tracing never changes an answer. A tracing failure is ignored and the answer is returned as normal.
+
 ## What is not stored on the server
 `V4_CACHE=off` and `V4_DIAG=off` keep answers and per-question diagnostics off the server disk. The usage log keeps only question text and token counts, and Render's disk is wiped on every deploy.
 

@@ -27,6 +27,14 @@ services:
         value: "off"
       - key: V4_DIAG
         value: "off"
+      - key: LANGSMITH_TRACING          # "true" switches tracing on; needs LANGSMITH_API_KEY
+        value: "false"
+      - key: LANGSMITH_HIDE_CONTENT     # "true": send only step names, timings, tokens and counts (no questions or passages)
+        value: "true"
+      - key: LANGSMITH_PROJECT
+        value: researchos
+      - key: LANGSMITH_API_KEY
+        sync: false
       - key: MONGODB_URI
         sync: false
       - key: GEMINI_API_KEY

@@ -15,6 +15,7 @@ from . import answer_format
 from . import diag_v4
 from . import prompts
 from . import retrieval_v4 as rv
+from . import tracing
 from . import usage_v4
 
 EVIDENCE_TYPES = prompts.EVIDENCE_TYPES
@@ -58,6 +59,7 @@ def _compact(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))   # no padding spaces: fewer input tokens
 
 
+@tracing.span("llm", run_type="llm", name_fn=lambda a, kw: "llm:" + str(kw.get("step") or (a[3] if len(a) > 3 else "call")))
 def _llm(instruction, data, max_tokens=8192, step=None):
     import time
     t0 = time.time()
@@ -73,6 +75,8 @@ def _llm(instruction, data, max_tokens=8192, step=None):
         u = getattr(r, "usage_metadata", None)      # recorded before any error check: failed tries still cost tokens
         usage_v4.record(step, getattr(u, "prompt_token_count", 0), getattr(u, "candidates_token_count", 0),
                         getattr(u, "thoughts_token_count", 0), time.time() - t0)
+        tracing.record_usage(rv.cfg().get("GEMINI_MODEL"), "google_genai", getattr(u, "prompt_token_count", 0),
+                             getattr(u, "candidates_token_count", 0), getattr(u, "thoughts_token_count", 0))
         if r.candidates and "MAX_TOKENS" in str(r.candidates[0].finish_reason):
             raise RuntimeError("LLM output truncated (timed out budget)")
         raw = r.text or ""
@@ -82,6 +86,7 @@ def _llm(instruction, data, max_tokens=8192, step=None):
                                    messages=[{"role": "user", "content": _compact(data)}])
         u = getattr(r, "usage", None)
         usage_v4.record(step, getattr(u, "input_tokens", 0), getattr(u, "output_tokens", 0), 0, time.time() - t0)
+        tracing.record_usage(model, "anthropic", getattr(u, "input_tokens", 0), getattr(u, "output_tokens", 0))
         if r.stop_reason == "max_tokens":
             raise RuntimeError("LLM output truncated")
         raw = "".join(b.text for b in r.content if b.type == "text")
@@ -95,6 +100,13 @@ def norm(s):
     return " ".join(s.split()).lower()
 
 
+@tracing.span("retrieve", run_type="retriever",
+              safe_out=lambda chunks: {"passages": len(chunks), "publications": len({d.get("publication_id") for d in chunks})})
+def _retrieve(*args, **kwargs):
+    return rv.retrieve_v4(*args, **kwargs)
+
+
+@tracing.span("plan_queries", safe_out=lambda q: {"queries": len(q)})
 def plan_queries(question, version=None, planner=None, max_queries=None):
     cfg = rv.cfg()
     cfg_version, cfg_max, kb = prompts.settings(cfg)
@@ -151,6 +163,7 @@ def citation_metadata(pmid):
     return {k: m.get(k) for k in ("title", "authors", "journal", "year", "doi", "pmcid", "article_types")}
 
 
+@tracing.span("condense")
 def condense(question, history, version=None):
     """Rewrite a follow-up into a standalone question using the last few turns."""
     turns = [{"question": h.get("question", "")[:500], "answer_summary": h.get("answer", "")[:700]}
@@ -176,7 +189,7 @@ def gather_evidence(question, limit=None, publication_ids=None, version=None):
     """Plan queries and retrieve passages (no answer writing). Returns {"queries", "chunks"} for freezing."""
     limit = limit or int(rv.cfg().get("V4_EVIDENCE_LIMIT") or 30)
     queries = plan_queries(question, version)
-    chunks = rv.retrieve_v4(queries, limit=limit, publication_ids=publication_ids)
+    chunks = _retrieve(queries, limit=limit, publication_ids=publication_ids)
     return {"queries": queries, "chunks": [slim_chunk(c) for c in chunks]}
 
 
@@ -214,6 +227,7 @@ def passage_topics(evidence, n_terms=8):
     return out
 
 
+@tracing.span("coverage_fill", safe_out=lambda info: {k: v for k, v in info.items() if isinstance(v, int)})
 def fill_gaps(question, draft, evidence, pmid_of, publication_ids, version, kb):
     """Stage 3. One round, no loops: (1) ask which aspects of the question the draft leaves out, (2) retrieve a few
     passages for each, (3) write claims for those aspects only. New claims join the draft and then go through the same
@@ -237,7 +251,7 @@ def fill_gaps(question, draft, evidence, pmid_of, publication_ids, version, kb):
     have = {e["chunk_id"]: e["id"] for e in evidence.values()}
     shown, new_ids = [], []
     for g in gaps:
-        for d in rv.retrieve_v4([g["query"]], limit=prompts.COVERAGE_PER_GAP, publication_ids=publication_ids):
+        for d in _retrieve([g["query"]], limit=prompts.COVERAGE_PER_GAP, publication_ids=publication_ids):
             eid = have.get(d["chunk_id"])
             if eid is None:
                 eid = f"E{len(evidence) + 1}"
@@ -269,6 +283,7 @@ def _limit_error(exc):
     return isinstance(exc, usage_v4.BudgetExceeded) or "spending cap" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc)
 
 
+@tracing.span("present", safe_out=lambda out: {"summary_paragraphs": len(out.get("summary") or []), "detail_rows": len(out.get("fields") or {})})
 def _present(question, claims, evidence, version, entail):
     """The direct answer and the study details for the VERIFIED claims. Both steps only re-present those claims, and
     their output passes deterministic checks (answer_format.py) before it is shown. Optional: any failure other than a
@@ -281,7 +296,7 @@ def _present(question, claims, evidence, version, entail):
     info, summary, fields = {}, [], {}
     t = time.time()
     with ThreadPoolExecutor(max_workers=2) as ex:
-        f_sum = ex.submit(llm, prompts.summary(version), {"question": question, "claims": numbered}, 4096, 5, "summary")
+        f_sum = ex.submit(tracing.in_context(llm), prompts.summary(version), {"question": question, "claims": numbered}, 4096, 5, "summary")
         recs = answer_format.records(claims)
         fields_data = {"records": [{"i": r, "claim": c["text"], "quote": e["quote"],
                                     "passage": answer_format.passage_window(evidence[e["id"]]["text"], e["quote"], norm)}
@@ -293,7 +308,7 @@ def _present(question, claims, evidence, version, entail):
                 if isinstance(out, dict) and isinstance(out.get("fields"), list) and out["fields"]:
                     return out
             return out
-        f_fld = ex.submit(fields_call) if prompts.fields_enabled(rv.cfg()) else None
+        f_fld = ex.submit(tracing.in_context(fields_call)) if prompts.fields_enabled(rv.cfg()) else None
         try:
             raw_summary = f_sum.result()
         except Exception as exc:
@@ -334,6 +349,7 @@ def _present(question, claims, evidence, version, entail):
     return {"summary": summary, "fields": fields}
 
 
+@tracing.span("recover_unused", safe_out=lambda info: {k: v for k, v in (info or {}).items() if isinstance(v, int)})
 def recover_unused(question, draft, evidence, version, kb):
     """Stage 2b. One call, no retrieval: review the retrieved passages that no drafted claim cites and add claims for
     findings in them that the draft missed. Added claims join the draft and go through the same verbatim-quote and
@@ -367,6 +383,14 @@ def recover_unused(question, draft, evidence, version, kb):
     return info
 
 
+def _question_facts(result):
+    r = result or {}
+    return {"status": r.get("status"), "claims": len(r.get("claims") or []), "dropped_claims": r.get("dropped_claims"),
+            "evidence_count": r.get("evidence_count"), "total_tokens": (r.get("usage") or {}).get("total_tokens"),
+            "seconds": (r.get("usage") or {}).get("seconds")}
+
+
+@tracing.span("researchos_question", safe_out=_question_facts)
 def answer_question(question, limit=None, publication_ids=None, debug=False, history=None,
                     prompt_version=None, frozen=None, coverage=None, recover=None):
     """Answer a question and record what it cost. The result carries a `usage` block (tokens per step, seconds,
@@ -402,6 +426,8 @@ def _answer(question, limit, publication_ids, debug, history, prompt_version, fr
     version, _, kb = prompts.settings(cfg)
     if prompt_version in prompts.VERSIONS:
         version = prompt_version
+    tracing.annotate(knowledge_base=kb, prompt_version=version, format_version=prompts.FORMAT_VERSION,
+                     provider=provider(), evidence_limit=limit, coverage=bool(coverage), recover=bool(recover))
     if not frozen:
         talk = small_talk(question, kb)
         if talk:    # no search, no model call, 0 tokens
@@ -439,7 +465,7 @@ def _answer(question, limit, publication_ids, debug, history, prompt_version, fr
         queries = plan_queries(question, version)
         diag_v4.timing("condense_and_plan", time.time() - t)
         t = time.time()
-        chunks = rv.retrieve_v4(queries, limit=limit, publication_ids=publication_ids, trace=trace)
+        chunks = _retrieve(queries, limit=limit, publication_ids=publication_ids, trace=trace)
         diag_v4.timing("retrieval", time.time() - t)
     evidence = build_evidence(chunks, pmid_of)
     diag_v4.put(standalone_question=question, queries=queries, prompt_version=version, evidence_limit=limit,

@@ -11,3 +11,4 @@ pytest
 httpx
 anthropic
 boto3
+langsmith

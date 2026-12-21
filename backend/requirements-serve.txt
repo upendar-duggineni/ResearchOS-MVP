@@ -12,3 +12,4 @@ httpx
 anthropic
 pymupdf
 boto3
+langsmith
