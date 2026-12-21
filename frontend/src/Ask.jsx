@@ -43,6 +43,31 @@ function csv(r){
 }
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click()}
 function pageText(x){return x.page_candidates?(x.page_verified?' · PDF page '+x.page_candidates.join(', '):' · page ≈ '+x.page_candidates.join(', ')+' (unverified)'):''}
+const CLAIM_CHOICES=[['claim_wrong','The claim is wrong'],['quote_does_not_support','The quote does not support the claim'],['other','Other problem']];
+const ANSWER_CHOICES=[['missing_topic','Something important is missing'],['answer_good','Correct and useful'],['other','Other problem']];
+
+function Feedback({request,q,r,claim}){
+ const choices=claim?CLAIM_CHOICES:ANSWER_CHOICES;
+ const [open,setOpen]=useState(false),[verdict,setVerdict]=useState(choices[0][0]),[comment,setComment]=useState(''),[state,setState]=useState('');
+ async function send(){
+  setState('sending');
+  const quotes=claim?(r.evidence_table||[]).filter(x=>x.claim_id===claim.id).slice(0,5).map(x=>({quote:(x.source||{}).quote,pmid:(x.source||{}).pmid})):null;
+  try{
+   await request('/v4/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,verdict,comment:comment.trim()||null,claim_text:claim?claim.text:null,claim_id:claim?claim.id:null,quotes,prompt_version:r.prompt_version,format_version:r.format_version})});
+   setState('sent');
+  }catch(e){setState('error')}
+ }
+ if(state==='sent')return <small className="fbdone">Thank you: feedback saved.</small>;
+ if(!open)return <button type="button" className="fbbtn" onClick={()=>setOpen(true)}>{claim?'Report a problem':'Give feedback'}</button>;
+ return <span className="fbform">
+  <select value={verdict} onChange={e=>setVerdict(e.target.value)} aria-label="Feedback type">{choices.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>
+  <input value={comment} onChange={e=>setComment(e.target.value)} placeholder="What is wrong or missing? (optional)" maxLength={1000} aria-label="Comment"/>
+  <button type="button" disabled={state==='sending'} onClick={send}>{state==='sending'?'Saving…':'Send'}</button>
+  <button type="button" className="fbbtn" onClick={()=>setOpen(false)}>Cancel</button>
+  {state==='error'&&<small role="alert"> Could not save feedback. Try again.</small>}
+ </span>
+}
+
 function EvidenceTable({rows}){
  const span={};rows.forEach(r=>{span[r.claim_id]=(span[r.claim_id]||0)+1});const seen={};
  const details=row=>FIELDS.filter(f=>f[0]!=='study_type'&&row[f[0]]);
@@ -55,7 +80,7 @@ function EvidenceTable({rows}){
     <td className="evsrc"><blockquote>{x.quote}</blockquote>
      <small>{x.pmid?<a href={'https://pubmed.ncbi.nlm.nih.gov/'+x.pmid+'/'} target="_blank" rel="noreferrer">PMID {x.pmid}</a>:'no PMID'}{x.doi?<> · <a href={'https://doi.org/'+x.doi} target="_blank" rel="noreferrer">DOI {x.doi}</a></>:null}{x.title?<> · {x.title}</>:null}{x.publication_type?' · '+x.publication_type:''}{x.section?' · '+x.section:''}{pageText(x)}</small></td></tr>})}</tbody></table></div>
 }
-function Result({r,t}){
+function Result({r,t,request,q}){
  if(!r)return null;
  if(r.status==='not_a_question'||r.status==='not_relevant')return <div className="answer"><p>{r.answer}</p></div>;
  const cites=r.citations||[];
@@ -71,12 +96,12 @@ function Result({r,t}){
   {SECTIONS.map(([key,title])=>{const items=(r.claims||[]).filter(c=>c.section===key);if(!items.length)return null;
    return <section key={key}><h3>{title}</h3><ul className="claims">{items.map((c,i)=><li key={i}>
     {c.text} {c.evidence_type&&<span className="etype">{c.evidence_type}</span>} <Refs nums={c.citations} citations={cites} t={t}/>
-    <details><summary>Supporting quotes ({(c.evidence||[]).length})</summary>{c.evidence.map((e,j)=><blockquote key={j}>{e.quote}</blockquote>)}</details></li>)}</ul></section>})}</details>}
+    <details><summary>Supporting quotes ({(c.evidence||[]).length})</summary>{c.evidence.map((e,j)=><blockquote key={j}>{e.quote}</blockquote>)}</details> <Feedback request={request} q={q} r={r} claim={c}/></li>)}</ul></section>})}</details>}
   {(r.evidence_table||[]).length>0&&<section><h3>Evidence table</h3><details className="evdetails"><summary>{new Set(r.evidence_table.map(x=>x.claim_id)).size} claims · {r.evidence_table.length} evidence records, each with its own exact quote, source and study details</summary><EvidenceTable rows={r.evidence_table}/></details></section>}
   {cites.length>0&&<section><details className="evdetails"><summary>Sources ({cites.length})</summary><ol className="sources">{cites.map(c=><li key={c.ref} id={'cite-'+t+'-'+c.ref} value={c.ref}>
    <Source c={c}/>
    <details><summary>Passages</summary><ul className="passages">{c.passages.map((p,i)=><li key={i}><small>{p.kind.replace(/_/g,' ')}{p.section?' · '+p.section:''}{p.page_candidates?(p.page_verified?' · PDF page '+p.page_candidates.join(', '):' · page ≈ '+p.page_candidates.join(', ')+' (unverified)'):''}</small></li>)}</ul></details></li>)}</ol></details></section>}
-  <div className="actions"><button onClick={()=>navigator.clipboard.writeText(plain(r))}>Copy answer</button><button onClick={()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));a.download='answer.json';a.click()}}>Download JSON</button>{(r.evidence_table||[]).length>0&&<button onClick={()=>download('evidence-table.csv',csv(r),'text/csv')}>Download evidence table (CSV)</button>}</div>
+  <div className="actions"><Feedback request={request} q={q} r={r}/><button onClick={()=>navigator.clipboard.writeText(plain(r))}>Copy answer</button><button onClick={()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));a.download='answer.json';a.click()}}>Download JSON</button>{(r.evidence_table||[]).length>0&&<button onClick={()=>download('evidence-table.csv',csv(r),'text/csv')}>Download evidence table (CSV)</button>}</div>
   <details><summary>How this was retrieved</summary><p className="hint">Search queries:</p><ul>{(r.queries||[]).map((q,i)=><li key={i}>{q}</li>)}</ul></details>
  </div>
 }
@@ -106,7 +131,7 @@ export default function Ask({request}){
     {turns.map((t,i)=><div key={i} className="turn"><div className="question">{t.q}</div>
      {t.error&&<p role="alert">{t.error}</p>}
      {!t.result&&!t.error&&<p role="status">Searching publications and verifying evidence… <span className="timer">{secs}s</span></p>}
-     <Result r={t.result} t={i}/></div>)}
+     <Result r={t.result} t={i} request={request} q={t.q}/></div>)}
     <div ref={endRef}/>
    </div>
    <form onSubmit={e=>{e.preventDefault();ask()}}>

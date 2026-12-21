@@ -164,6 +164,36 @@ class Question(BaseModel):
     document_ids: list[str] | None = Field(default=None,max_length=200)
     mode: Literal["hybrid","memory","adaptive"] = "hybrid"
 
+class FeedbackBody(BaseModel):
+    question: str = Field(max_length=2000)
+    verdict: str = Field(max_length=40)
+    claim_text: str | None = Field(default=None, max_length=5000)
+    claim_id: int | None = None
+    quotes: list[dict] | None = Field(default=None, max_length=10)
+    comment: str | None = Field(default=None, max_length=5000)
+    prompt_version: str | None = Field(default=None, max_length=40)
+    format_version: str | None = Field(default=None, max_length=80)
+
+@app.post("/v4/feedback", dependencies=[Depends(require_team)])
+def v4_feedback(body: FeedbackBody):
+    """A researcher marks a claim, a quote or a missing topic. Stored in Atlas (feedback_v4), not on local disk."""
+    from . import feedback_v4
+    try:
+        record = feedback_v4.clean(body.model_dump(), retrieval_v4.kb_id())
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    try:
+        return {"saved": True, "id": feedback_v4.save(retrieval_v4._db(), record)}
+    except Exception:
+        log.exception("could not save feedback")
+        raise HTTPException(503, "Feedback could not be saved right now")
+
+@app.get("/v4/feedback", dependencies=[Depends(require_team)])
+def v4_feedback_list(limit: int = 100, verdict: str | None = None):
+    """Recent feedback for the active knowledge base, newest first (to build regression test cases)."""
+    from . import feedback_v4
+    return feedback_v4.recent(retrieval_v4._db(), retrieval_v4.kb_id(), limit, verdict)
+
 @app.post("/chat", dependencies=[Depends(require_team)])
 def chat(body: Question, db=Depends(get_db)):
     question = body.question.strip()
