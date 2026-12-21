@@ -108,6 +108,20 @@ function Result({r,t,request,q}){
 
 export default function Ask({request}){
  const [question,setQuestion]=useState(''),[busy,setBusy]=useState(false),[turns,setTurns]=useState([]),[secs,setSecs]=useState(0);
+ const [hist,setHist]=useState(null),[histErr,setHistErr]=useState('');
+ async function toggleHistory(){
+  if(hist){setHist(null);return}
+  setHistErr('');
+  try{setHist(await request('/v4/answers'))}catch(e){setHist([]);setHistErr('Could not load saved answers.')}
+ }
+ async function openSaved(id,q){
+  try{const result=await request('/v4/answers/'+id);setTurns(ts=>[...ts,{q,result,error:''}]);setHist(null)}
+  catch(e){setHistErr('Could not open that answer.')}
+ }
+ async function removeSaved(id){
+  try{await request('/v4/answers/'+id,{method:'DELETE'});setHist(h=>(h||[]).filter(x=>x.id!==id))}
+  catch(e){setHistErr('Could not delete that answer.')}
+ }
  const endRef=useRef(null);
  useEffect(()=>{if(!busy)return;setSecs(0);const t=setInterval(()=>setSecs(s=>s+1),1000);return()=>clearInterval(t)},[busy]);
  useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth',block:'end'})},[turns,busy]);
@@ -134,10 +148,15 @@ export default function Ask({request}){
      <Result r={t.result} t={i} request={request} q={t.q}/></div>)}
     <div ref={endRef}/>
    </div>
+   {hist&&<div className="history"><strong>Saved answers</strong>{histErr&&<p role="alert">{histErr}</p>}
+    {!hist.length&&!histErr&&<p className="hint">No saved answers yet. Each answer is saved automatically.</p>}
+    <ul>{hist.map(h=><li key={h.id}><button type="button" className="ghost" onClick={()=>openSaved(h.id,h.question)}>{h.question}</button>
+     <small>{(h.created_at||'').replace('T',' ').slice(0,16)} · {h.claims} claims</small>
+     <button type="button" className="fbbtn" onClick={()=>removeSaved(h.id)}>Delete</button></li>)}</ul></div>}
    <form onSubmit={e=>{e.preventDefault();ask()}}>
     <textarea value={question} onChange={e=>setQuestion(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();ask()}}} placeholder="Ask about PAH, HFpEF, cardiac fibrosis, atrial fibrillation…  (Enter to send, Shift+Enter for a new line)" maxLength={4000}/>
     <div className="formfooter"><small>Answers are drawn only from the loaded publications.</small>
-     <span>{turns.length>0&&<button type="button" className="ghost" disabled={busy} onClick={()=>setTurns([])}>Clear conversation</button>} <button disabled={busy||!question.trim()}>{busy?'Working…':'Ask'}</button></span></div>
+     <span><button type="button" className="ghost" onClick={toggleHistory}>{hist?'Hide history':'History'}</button> {turns.length>0&&<button type="button" className="ghost" disabled={busy} onClick={()=>setTurns([])}>Clear conversation</button>} <button disabled={busy||!question.trim()}>{busy?'Working…':'Ask'}</button></span></div>
    </form>
   </section>
  </div>

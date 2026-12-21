@@ -65,6 +65,17 @@ def v4_cache_clear():
     """Forget all saved answers (e.g. after changing prompts, settings or data)."""
     return {"cleared": usage_v4.CACHE.clear()}
 
+def _remember(question, result):
+    """Save a finished answer to Atlas. A failed save never loses the answer the researcher is waiting for."""
+    from . import answers_v4
+    if not isinstance(result, dict) or result.get("status") != "supported":
+        return result
+    try:
+        return {**result, "answer_id": answers_v4.save(retrieval_v4._db(), retrieval_v4.kb_id(), question, result)}
+    except Exception:
+        log.exception("could not save answer")
+        return result
+
 class V4Question(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     pmids: list[str] | None = Field(default=None, max_length=50)
@@ -85,7 +96,8 @@ def v4_chat(body: V4Question):
             raise HTTPException(422, f"Unknown PMIDs: {unknown}")
         pub_ids = [by_pmid[p] for p in body.pmids]
     try:
-        return answer_question(question, publication_ids=pub_ids, history=body.history)
+        result = answer_question(question, publication_ids=pub_ids, history=body.history)
+        return _remember(question, result)
     except usage_v4.BudgetExceeded as exc:
         log.warning("daily token limit reached")
         raise HTTPException(429, str(exc))
@@ -129,3 +141,24 @@ def v4_feedback_list(limit: int = 100, verdict: str | None = None):
     """Recent feedback for the active knowledge base, newest first (to build regression test cases)."""
     from . import feedback_v4
     return feedback_v4.recent(retrieval_v4._db(), retrieval_v4.kb_id(), limit, verdict)
+
+@app.get("/v4/answers", dependencies=[Depends(require_team)])
+def v4_answers(limit: int = 50):
+    """Saved answers for the active knowledge base, newest first (no answer bodies)."""
+    from . import answers_v4
+    return answers_v4.recent(retrieval_v4._db(), retrieval_v4.kb_id(), limit)
+
+@app.get("/v4/answers/{answer_id}", dependencies=[Depends(require_team)])
+def v4_answer(answer_id: str):
+    from . import answers_v4
+    row = answers_v4.get(retrieval_v4._db(), retrieval_v4.kb_id(), answer_id)
+    if not row:
+        raise HTTPException(404, "Saved answer not found")
+    return {**row["result"], "answer_id": row["id"]}
+
+@app.delete("/v4/answers/{answer_id}", dependencies=[Depends(require_team)])
+def v4_answer_delete(answer_id: str):
+    from . import answers_v4
+    if not answers_v4.delete(retrieval_v4._db(), retrieval_v4.kb_id(), answer_id):
+        raise HTTPException(404, "Saved answer not found")
+    return {"deleted": True}
