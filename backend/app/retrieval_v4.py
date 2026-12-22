@@ -272,6 +272,15 @@ def diversify(ranked, limit, per_pub):
     return picked
 
 
+def default_per_pub(limit):
+    """Most passages one publication may supply: V4_PER_PUB, else half of `limit` (at least 3)."""
+    try:
+        cap = int(cfg().get("V4_PER_PUB") or 0)
+    except (TypeError, ValueError):
+        cap = 0
+    return cap or max(3, limit // 2)
+
+
 def retrieve_v4(queries, limit=12, publication_ids=None, per_pub=None, trace=None):
     """queries: str or list of str (original first). Returns fused chunks across all collections."""
     queries = [queries] if isinstance(queries, str) else list(queries)
@@ -290,11 +299,7 @@ def retrieve_v4(queries, limit=12, publication_ids=None, per_pub=None, trace=Non
         kw = bm25.search(q, n, allowed)
         rankings.append(kw)
         per_query.append({"query": q, "vector_hits": len(vr), "keyword_hits": len(kw)})
-    try:
-        cap = int(cfg().get("V4_PER_PUB") or 0)
-    except (TypeError, ValueError):
-        cap = 0
-    per_pub = per_pub or cap or max(3, limit // 2)
+    per_pub = per_pub or default_per_pub(limit)
     fused = rrf(rankings)
     picked = diversify(fused, limit, per_pub)
     if trace is not None:

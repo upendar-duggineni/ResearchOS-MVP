@@ -188,6 +188,17 @@ _FIELDS_V1 = (RULES_V1 + "Each numbered record is one claim together with ONE of
 RECOVER_MAX_PASSAGES = 20     # most passages reviewed in this step (retrieval order); bounds latency and cost
 
 
+def rerank_enabled(cfg):
+    """V4_RERANK=on|off (default off): retrieve a wider pool, let the model score each passage against the question,
+    and keep the best ones. Costs one extra model call per answer."""
+    return str(cfg.get("V4_RERANK") or "off").strip().lower() in ("on", "1", "true", "yes")
+
+
+RERANK_POOL_FACTOR = 1.5      # candidates scored = evidence limit x this (at most RERANK_MAX_POOL)
+RERANK_MAX_POOL = 50          # retrieval accepts at most 50 passages per call
+RERANK_CHARS = 450            # characters of each passage the scorer reads (bounds tokens)
+
+
 def fields_enabled(cfg):
     """V4_FIELDS=on|off (default on): extract per-record study details for the evidence table. Off saves one model call
     per answer; the table then lists claim, study type and exact evidence only."""
@@ -207,6 +218,17 @@ _RECOVER_ADD = (" This call reviews passages that were retrieved for the questio
 
 
 # --------------------------------------------------------------------------- accessors
+_RERANK_V1 = (RULES_V1 + "You get a question and numbered passages from research papers. Score each passage from 0 to 10 for how "
+              "directly it contains information that answers the question: 10 = states a finding or fact that answers it; "
+              "5 = related background or context; 0 = does not help (abbreviation lists, contents pages, references, "
+              "unrelated material). Judge only from the passage text and the question. Score every passage. Return "
+              '{"scores":[{"i":1,"s":7}]} with i = the passage number.')
+
+
+def rerank():
+    return _RERANK_V1
+
+
 def plan(version, max_queries=5, kb=DEFAULT_KB, planner="v1"):
     return _plan_v2(max_queries) if planner == "v2" else _plan_v1(max_queries)
 

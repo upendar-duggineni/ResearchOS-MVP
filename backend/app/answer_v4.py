@@ -5,6 +5,7 @@ structured synthesis (claims with verbatim quotes) -> local quote check ->
 batched entailment check -> assemble cited answer. Nothing question-specific.
 """
 import json
+import logging
 import re
 import time
 import unicodedata
@@ -18,6 +19,7 @@ from . import retrieval_v4 as rv
 from . import tracing
 from . import usage_v4
 
+log = logging.getLogger(__name__)
 EVIDENCE_TYPES = prompts.EVIDENCE_TYPES
 RULES = prompts.RULES_V1   # kept for scripts that import it (benchmark judge)
 
@@ -104,6 +106,50 @@ def norm(s):
               safe_out=lambda chunks: {"passages": len(chunks), "publications": len({d.get("publication_id") for d in chunks})})
 def _retrieve(*args, **kwargs):
     return rv.retrieve_v4(*args, **kwargs)
+
+
+def rerank(question, chunks):
+    """Let the model score each candidate passage against the question (0 to 10) and return them best first. Ties keep
+    the retrieval order. Fails open: any problem other than a provider quota error returns the original order."""
+    if len(chunks) < 2:
+        return chunks
+    try:
+        data = {"question": question,
+                "passages": [{"i": i, "text": c["text"][:prompts.RERANK_CHARS]} for i, c in enumerate(chunks, 1)]}
+        out = llm(prompts.rerank(), data, 4000, step="rerank")
+        scores = {}
+        for row in (out.get("scores") if isinstance(out, dict) else None) or []:
+            try:
+                i, s = int(row["i"]), float(row["s"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if 1 <= i <= len(chunks):
+                scores[i] = max(0.0, min(10.0, s))
+        if len(scores) < max(1, len(chunks) // 2):      # the model skipped most passages: do not trust a partial score
+            return chunks
+        scored = [dict(c, rerank_score=scores.get(i)) for i, c in enumerate(chunks, 1)]
+        order = sorted(range(len(scored)), key=lambda k: (-(scored[k]["rerank_score"] if scored[k]["rerank_score"] is not None else 0.0), k))
+        return [scored[k] for k in order]
+    except Exception as exc:
+        if "spending cap" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc):
+            raise
+        log.warning("rerank failed; keeping retrieval order")
+        return chunks
+
+
+def retrieve_for_answer(question, queries, limit, publication_ids, trace=None):
+    """Retrieve the evidence for an answer. With V4_RERANK=on, retrieve a wider pool, score it, and keep the best
+    `limit` passages (still at most a fair share per publication)."""
+    pool = min(prompts.RERANK_MAX_POOL, int(limit * prompts.RERANK_POOL_FACTOR))
+    if not prompts.rerank_enabled(rv.cfg()) or pool <= limit:
+        return _retrieve(queries, limit=limit, publication_ids=publication_ids, trace=trace)
+    candidates = _retrieve(queries, limit=pool, per_pub=pool, publication_ids=publication_ids, trace=trace)
+    ranked = rerank(question, candidates)
+    picked = rv.diversify(ranked, limit, rv.default_per_pub(limit))
+    if trace is not None:
+        trace["rerank"] = {"candidates": len(candidates), "kept": len(picked),
+                           "scored": sum(1 for c in ranked if c.get("rerank_score") is not None)}
+    return picked
 
 
 @tracing.span("plan_queries", safe_out=lambda q: {"queries": len(q)})
@@ -465,14 +511,15 @@ def _answer(question, limit, publication_ids, debug, history, prompt_version, fr
         queries = plan_queries(question, version)
         diag_v4.timing("condense_and_plan", time.time() - t)
         t = time.time()
-        chunks = _retrieve(queries, limit=limit, publication_ids=publication_ids, trace=trace)
+        chunks = retrieve_for_answer(question, queries, limit, publication_ids, trace)
         diag_v4.timing("retrieval", time.time() - t)
     evidence = build_evidence(chunks, pmid_of)
     diag_v4.put(standalone_question=question, queries=queries, prompt_version=version, evidence_limit=limit,
                 planner=prompts.planner_version(cfg), retrieval=trace,
                 selected_evidence=[{"id": e["id"], "chunk_id": e["chunk_id"], "pmid": e["pmid"], "kind": e["kind"],
                                     "section": e["section"], "chars": len(e["text"]),
-                                    "rrf_score": round(c.get("rrf_score", 0), 5)}
+                                    "rrf_score": round(c.get("rrf_score", 0), 5),
+                                    "rerank_score": c.get("rerank_score")}
                                    for e, c in zip(evidence.values(), chunks)],
                 context_chars=sum(len(e["text"]) for e in evidence.values()))
     by_chunk = {e["chunk_id"]: e["id"] for e in evidence.values()}
@@ -483,7 +530,11 @@ def _answer(question, limit, publication_ids, debug, history, prompt_version, fr
                   "other_pmid": pmid_of.get(r["other_publication_id"])} for r in rel]
     out = {"question": asked, "standalone_question": question, "queries": queries, "prompt_version": version,
            "retrieved_pmids": sorted({e["pmid"] for e in evidence.values() if e["pmid"]}),
-           "evidence_count": len(evidence)}
+           "evidence_count": len(evidence),
+           # the passages the answer is written from, in the order the writer saw them
+           "context": [{"id": e["id"], "chunk_id": e["chunk_id"], "pmid": e["pmid"], "kind": e["kind"],
+                        "section": e["section"], "rerank_score": c.get("rerank_score")}
+                       for e, c in zip(evidence.values(), chunks)]}
     if not evidence:
         return dict(out, status="insufficient_evidence", answer="No relevant evidence found.", claims=[], citations=[])
 

@@ -146,3 +146,59 @@ def test_study_details_step_can_be_switched_off():
     from app import prompts
     assert prompts.fields_enabled({}) is True and prompts.fields_enabled({"V4_FIELDS": "off"}) is False
     assert prompts.fields_enabled({"V4_FIELDS": "on"}) is True
+
+
+# ---- Gemini re-ranker (V4_RERANK)
+def _chunks(n):
+    return [{"chunk_id": f"c{i}", "publication_id": f"p{i % 3}", "kind": "text", "collection": "t",
+             "text": f"passage {i}", "rrf_score": 1 / i} for i in range(1, n + 1)]
+
+
+def test_rerank_puts_the_best_passage_first_and_ties_keep_retrieval_order(monkeypatch):
+    seen = {}
+
+    def fake(instr, data, *a, **k):
+        seen["n"] = len(data["passages"]); seen["step"] = k.get("step")
+        return {"scores": [{"i": 1, "s": 2}, {"i": 2, "s": 9}, {"i": 3, "s": 2}, {"i": 4, "s": 9}]}
+    monkeypatch.setattr(av, "llm", fake)
+    out = av.rerank("q", _chunks(4))
+    assert [c["chunk_id"] for c in out] == ["c2", "c4", "c1", "c3"] and out[0]["rerank_score"] == 9
+    assert seen == {"n": 4, "step": "rerank"}
+
+
+def test_rerank_fails_open_on_errors_and_partial_scores(monkeypatch):
+    monkeypatch.setattr(av, "llm", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert [c["chunk_id"] for c in av.rerank("q", _chunks(4))] == ["c1", "c2", "c3", "c4"]
+    monkeypatch.setattr(av, "llm", lambda *a, **k: {"scores": [{"i": 4, "s": 10}]})      # skipped most passages
+    assert [c["chunk_id"] for c in av.rerank("q", _chunks(4))] == ["c1", "c2", "c3", "c4"]
+    monkeypatch.setattr(av, "llm", lambda *a, **k: {"scores": "garbage"})
+    assert [c["chunk_id"] for c in av.rerank("q", _chunks(4))] == ["c1", "c2", "c3", "c4"]
+
+
+def test_rerank_does_not_hide_a_provider_quota_error(monkeypatch):
+    import pytest
+    monkeypatch.setattr(av, "llm", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("429 RESOURCE_EXHAUSTED")))
+    with pytest.raises(RuntimeError):
+        av.rerank("q", _chunks(4))
+
+
+def test_rerank_is_off_by_default_and_retrieves_normally(monkeypatch):
+    from app import prompts
+    assert prompts.rerank_enabled({}) is False and prompts.rerank_enabled({"V4_RERANK": "on"}) is True
+    calls = []
+    monkeypatch.setattr(av.rv, "cfg", lambda: {})
+    monkeypatch.setattr(av, "_retrieve", lambda *a, **k: calls.append(k) or _chunks(3))
+    monkeypatch.setattr(av, "llm", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no model call expected")))
+    assert len(av.retrieve_for_answer("q", ["q"], 10, None)) == 3
+    assert calls[0]["limit"] == 10
+
+
+def test_rerank_on_widens_the_pool_then_keeps_the_best(monkeypatch):
+    calls = []
+    monkeypatch.setattr(av.rv, "cfg", lambda: {"V4_RERANK": "on"})
+    monkeypatch.setattr(av, "_retrieve", lambda *a, **k: calls.append(k) or _chunks(15))
+    monkeypatch.setattr(av, "llm", lambda *a, **k: {"scores": [{"i": i, "s": i / 2} for i in range(1, 16)]})   # last = best (scores stay within 0-10)
+    trace = {}
+    out = av.retrieve_for_answer("q", ["q"], 10, None, trace)
+    assert calls[0]["limit"] == 15 and calls[0]["per_pub"] == 15
+    assert len(out) == 10 and out[0]["chunk_id"] == "c15" and trace["rerank"] == {"candidates": 15, "kept": 10, "scored": 15}
