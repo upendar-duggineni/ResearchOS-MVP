@@ -19,9 +19,10 @@ _NUMBER = re.compile(r"(?<![A-Za-z])\d+(?:\.\d+)?")
 # Trials, approvals, guidelines and patents change over time; a static PDF is not a current-state source.
 _CURRENT = re.compile(r"\b(trials?|clinicaltrials|approved|approvals?|FDA|EMA|guidelines?|patents?|regulatory|"
                       r"licen[cs]ed|marketed)\b", re.I)
-CURRENCY_NOTE = ("Trials, approvals, guidelines and patents change over time. These findings come from the loaded "
-                 "publications and may not describe the current state. Check live authoritative sources: "
-                 "ClinicalTrials.gov, the guideline publisher, the regulator (for example FDA or EMA) or a patent database.")
+CURRENCY_NOTE = ("This answer comes from the loaded papers, which were published on fixed dates. Clinical trials, drug "
+                 "approvals, guidelines and patents keep changing, so some of it may be out of date. Before relying on it, "
+                 "check the current status: trials on ClinicalTrials.gov, drug approvals with the FDA or EMA, guidelines on "
+                 "the publisher's website, and patents in a patent database.")
 
 
 def numbers(text):
@@ -128,7 +129,7 @@ def markdown(summary, claims, titles, note):
         parts.append("## Answer\n" + "\n\n".join(
             " ".join(s["text"] + "".join(f"[{r}]" for r in s["citations"]) for s in para) for para in summary))
     if note and summary:
-        parts.append("## Currency note\n" + note)       # right under the answer: approvals and trials change over time
+        parts.append("## May be out of date\n" + note)       # right under the answer: approvals and trials change over time
         note = None
     for sec, title in titles.items():
         items = [c for c in claims if c["section"] == sec]
@@ -137,5 +138,5 @@ def markdown(summary, claims, titles, note):
                 f"- {c['text']} _[{c.get('evidence_type') or 'unlabelled'}]_ " + "".join(f"[{r}]" for r in c["citations"])
                 for c in items))
     if note:
-        parts.append("## Currency note\n" + note)
+        parts.append("## May be out of date\n" + note)
     return "\n\n".join(parts)

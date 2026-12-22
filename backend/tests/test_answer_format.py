@@ -81,7 +81,7 @@ def test_markdown_puts_the_answer_first():
     titles = {"established": "Established evidence", "emerging": "Emerging", "contradictions_limitations": "Limits"}
     md = af.markdown(summary, CLAIMS, titles, af.CURRENCY_NOTE)
     assert md.startswith("## Answer\nDrug A lowered hospitalisation.[1]")
-    assert md.index("## Answer") < md.index("## Currency note") < md.index("## Established evidence")   # the note sits right under the answer
+    assert md.index("## Answer") < md.index("## May be out of date") < md.index("## Established evidence")   # the note sits right under the answer
     assert af.markdown([], CLAIMS, titles, None).startswith("## Established evidence")   # no summary: findings only
 
 

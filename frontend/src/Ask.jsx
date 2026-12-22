@@ -19,7 +19,7 @@ function plain(r){
  let out=r.question+'\n';
  if((r.summary||[]).length)out+='\nAnswer\n'+summaryText(r)+'\n';
  for(const [k,title] of SECTIONS){const it=(r.claims||[]).filter(c=>c.section===k);if(it.length)out+='\n'+title+'\n'+it.map(c=>'- '+c.text+' '+c.citations.map(n=>'['+n+']').join('')+(c.evidence_type?' ('+c.evidence_type+')':'')+(c.evidence||[]).map(e=>'\n    > "'+e.quote+'"').join('')).join('\n')+'\n'}
- if(r.currency_note)out+='\nCurrency note\n'+r.currency_note+'\n';
+ if(r.currency_note)out+='\nMay be out of date\n'+r.currency_note+'\n';
  out+='\nSources\n'+(r.citations||[]).map(c=>'['+c.ref+'] '+(c.metadata?authorsText(c.metadata.authors)+'. '+c.metadata.title+'. '+c.metadata.journal+', '+c.metadata.year+'. '+(c.metadata.doi?'DOI '+c.metadata.doi+'. ':''):'')+'PMID '+c.pmid).join('\n');return out}
 function authorsText(a){if(!a||!a.length)return '';return a.length>3?a.slice(0,3).join(', ')+', et al.':a.join(', ')}
 function Source({c}){
@@ -91,7 +91,7 @@ function Result({r,t,request,q}){
   {r.standalone_question&&r.standalone_question!==r.question&&<p className="hint">Interpreted as: {r.standalone_question}</p>}
   {r.status!=='supported'&&<p>{r.answer}</p>}
   {(r.summary||[]).length>0&&<section className="summary"><h3>Answer</h3>{r.summary.map((p,i)=><p key={i}>{p.map((x,j)=><span key={j}>{x.text} <Refs nums={x.citations} citations={cites} t={t}/> <Proof claims={x.claims} rows={r.evidence_table}/> </span>)}</p>)}</section>}
-  {r.currency_note&&<p className="currency" role="note"><strong>Currency note.</strong> {r.currency_note}</p>}
+  {r.currency_note&&<p className="currency" role="note"><strong>May be out of date.</strong> {r.currency_note}</p>}
   {(r.claims||[]).length>0&&<details className="findings"><summary>Verified findings by evidence level ({(r.claims||[]).length})</summary>
   {SECTIONS.map(([key,title])=>{const items=(r.claims||[]).filter(c=>c.section===key);if(!items.length)return null;
    return <section key={key}><h3>{title}</h3><ul className="claims">{items.map((c,i)=><li key={i}>
