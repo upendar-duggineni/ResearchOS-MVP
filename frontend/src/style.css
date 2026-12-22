@@ -51,3 +51,7 @@
 .history li{display:flex;gap:8px;align-items:center;padding:3px 0;border-top:1px solid #eef2f6}
 .history li .ghost{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .history li small{color:#64748b;white-space:nowrap}
+
+.ctx{list-style:none;padding-left:0}
+.ctx summary{cursor:pointer;font-size:13px}
+.ctxtext{white-space:pre-wrap;font-size:12px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px;margin:4px 0 8px}

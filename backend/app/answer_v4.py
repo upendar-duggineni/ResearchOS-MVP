@@ -20,6 +20,7 @@ from . import tracing
 from . import usage_v4
 
 log = logging.getLogger(__name__)
+CONTEXT_TEXT_CHARS = 2500     # most characters of each passage returned in the answer's `context` list
 EVIDENCE_TYPES = prompts.EVIDENCE_TYPES
 RULES = prompts.RULES_V1   # kept for scripts that import it (benchmark judge)
 
@@ -533,7 +534,8 @@ def _answer(question, limit, publication_ids, debug, history, prompt_version, fr
            "evidence_count": len(evidence),
            # the passages the answer is written from, in the order the writer saw them
            "context": [{"id": e["id"], "chunk_id": e["chunk_id"], "pmid": e["pmid"], "kind": e["kind"],
-                        "section": e["section"], "rerank_score": c.get("rerank_score")}
+                        "section": e["section"], "rerank_score": c.get("rerank_score"), "cited": False,
+                        "text": e["text"][:CONTEXT_TEXT_CHARS]}
                        for e, c in zip(evidence.values(), chunks)]}
     if not evidence:
         return dict(out, status="insufficient_evidence", answer="No relevant evidence found.", claims=[], citations=[])
@@ -624,6 +626,9 @@ def _answer(question, limit, publication_ids, debug, history, prompt_version, fr
         return dict(out, status="insufficient_evidence",
                     answer="Insufficient verified evidence in the knowledge base.", claims=[], citations=[], dropped_claims=dropped)
 
+    cited_ids = {e["id"] for c in checked for e in c["evidence"]}
+    for item in out["context"]:      # which of the passages the writer saw ended up supporting the verified answer
+        item["cited"] = item["id"] in cited_ids
     # 3) assemble: one numbered source per publication; passages listed under it
     pub_ref, order = {}, []   # publication key -> ref number; sources in first-cited order
     def pub_key(src): return src["pmid"] or src["publication_id"]

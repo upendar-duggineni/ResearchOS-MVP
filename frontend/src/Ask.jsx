@@ -100,11 +100,12 @@ function Result({r,t,request,q}){
   {(r.evidence_table||[]).length>0&&<section><h3>Evidence table</h3><details className="evdetails"><summary>{new Set(r.evidence_table.map(x=>x.claim_id)).size} claims · {r.evidence_table.length} evidence records, each with its own exact quote, source and study details</summary><EvidenceTable rows={r.evidence_table}/></details></section>}
   {cites.length>0&&<section><details className="evdetails"><summary>Sources ({cites.length})</summary><ol className="sources">{cites.map(c=><li key={c.ref} id={'cite-'+t+'-'+c.ref} value={c.ref}>
    <Source c={c}/>
-   <details><summary>Passages</summary><ul className="passages">{c.passages.map((p,i)=><li key={i}><small>{p.kind.replace(/_/g,' ')}{p.section?' · '+p.section:''}{p.page_candidates?(p.page_verified?' · PDF page '+p.page_candidates.join(', '):' · page ≈ '+p.page_candidates.join(', ')+' (unverified)'):''}</small></li>)}</ul></details></li>)}</ol></details></section>}
+   </li>)}</ol></details></section>}
   <div className="actions"><Feedback request={request} q={q} r={r}/><button onClick={()=>navigator.clipboard.writeText(plain(r))}>Copy answer</button><button onClick={()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));a.download='answer.json';a.click()}}>Download JSON</button>{(r.evidence_table||[]).length>0&&<button onClick={()=>download('evidence-table.csv',csv(r),'text/csv')}>Download evidence table (CSV)</button>}</div>
   <details><summary>How this was retrieved</summary><p className="hint">Search queries:</p><ul>{(r.queries||[]).map((q,i)=><li key={i}>{q}</li>)}</ul>
    {(r.context||[]).length>0&&<><p className="hint">Passages the answer was written from ({r.context.length}){r.context.some(c=>c.rerank_score!=null)?', best match first (score 0–10)':''}:</p>
-    <ul>{r.context.map(c=><li key={c.id}>{c.id} · PMID {c.pmid||'?'} · {c.kind}{c.section?' · '+c.section:''}{c.rerank_score!=null?' · score '+c.rerank_score:''}</li>)}</ul></>}</details>
+    <ul className="ctx">{r.context.map(c=><li key={c.id}><details><summary>{c.id} · PMID {c.pmid||'?'} · {c.kind}{c.section?' · '+c.section:''}{c.rerank_score!=null?' · score '+c.rerank_score:''}{c.cited?' · used in the answer':''}</summary>
+     <p className="ctxtext">{c.text||'(text not stored)'}</p></details></li>)}</ul></>}</details>
  </div>
 }
 

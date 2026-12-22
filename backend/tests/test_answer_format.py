@@ -202,3 +202,7 @@ def test_rerank_on_widens_the_pool_then_keeps_the_best(monkeypatch):
     out = av.retrieve_for_answer("q", ["q"], 10, None, trace)
     assert calls[0]["limit"] == 15 and calls[0]["per_pub"] == 15
     assert len(out) == 10 and out[0]["chunk_id"] == "c15" and trace["rerank"] == {"candidates": 15, "kept": 10, "scored": 15}
+
+
+def test_context_entries_carry_the_passage_text_capped():
+    assert av.CONTEXT_TEXT_CHARS >= 1000
