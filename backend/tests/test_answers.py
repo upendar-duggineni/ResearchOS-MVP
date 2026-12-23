@@ -69,3 +69,18 @@ def test_browser_may_send_delete_across_origins():
     c = TestClient(main.app)
     r = c.options("/v4/answers/abc", headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "DELETE"})
     assert r.status_code == 200 and "DELETE" in r.headers["access-control-allow-methods"]
+
+
+def test_open_access_lets_visitors_in_but_keeps_admin_actions_locked(monkeypatch):
+    _patch(monkeypatch)
+    main._remember("q1", dict(RESULT))
+    monkeypatch.setattr(main, "load_config", lambda: {"TEAM_ACCESS_PASSWORD": "pw", "OPEN_ACCESS": "on"})
+    visitor = TestClient(main.app)
+    assert visitor.get("/v4/answers").status_code == 200                 # history is open
+    aid = visitor.get("/v4/answers").json()[0]["id"]
+    assert visitor.delete(f"/v4/answers/{aid}").status_code == 401        # deleting needs the password
+    assert visitor.post("/v4/cache/clear").status_code == 401
+    assert visitor.get("/v4/feedback").status_code == 401                 # other people's feedback stays private
+    assert visitor.delete(f"/v4/answers/{aid}", auth=("researchos", "pw")).status_code != 401   # admin passes the check
+    monkeypatch.setattr(main, "load_config", lambda: {"TEAM_ACCESS_PASSWORD": "pw"})
+    assert TestClient(main.app).get("/v4/answers").status_code == 401     # off by default

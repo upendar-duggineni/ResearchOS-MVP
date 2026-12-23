@@ -20,7 +20,7 @@ def load_config():
 
 basic = HTTPBasic(auto_error=False)
 
-def require_team(credentials: HTTPBasicCredentials | None = Depends(basic)):
+def _check_password(credentials):
     cfg = load_config()
     password = cfg.get("TEAM_ACCESS_PASSWORD")
     if not password:
@@ -29,6 +29,20 @@ def require_team(credentials: HTTPBasicCredentials | None = Depends(basic)):
         return
     if credentials is None or not secrets.compare_digest(credentials.username.encode(),b"researchos") or not secrets.compare_digest(credentials.password.encode(),password.encode()):
         raise HTTPException(401,"Team authentication required",headers={"WWW-Authenticate":"Basic"})
+
+def open_access(cfg):
+    """OPEN_ACCESS=on: anyone with the link can ask questions and read saved answers without a password."""
+    return str(cfg.get("OPEN_ACCESS") or "").strip().lower() in ("on", "1", "true", "yes")
+
+def require_team(credentials: HTTPBasicCredentials | None = Depends(basic)):
+    """Asking, reading publications, feedback and saved answers. Open to everyone when OPEN_ACCESS is on."""
+    if open_access(load_config()):
+        return
+    _check_password(credentials)
+
+def require_admin(credentials: HTTPBasicCredentials | None = Depends(basic)):
+    """Deleting saved answers, clearing the cache and reading all feedback: always needs the team password."""
+    _check_password(credentials)
 
 @app.on_event("startup")
 def warm_up():
@@ -60,7 +74,7 @@ def v4_usage():
     """Today's token use, the daily limit (V4_DAILY_TOKEN_LIMIT) and the average cost per answer."""
     return dict(usage_v4.summary_today(retrieval_v4.cfg()), cached_answers=len(usage_v4.CACHE))
 
-@app.post("/v4/cache/clear", dependencies=[Depends(require_team)])
+@app.post("/v4/cache/clear", dependencies=[Depends(require_admin)])
 def v4_cache_clear():
     """Forget all saved answers (e.g. after changing prompts, settings or data)."""
     return {"cleared": usage_v4.CACHE.clear()}
@@ -136,7 +150,7 @@ def v4_feedback(body: FeedbackBody):
         log.exception("could not save feedback")
         raise HTTPException(503, "Feedback could not be saved right now")
 
-@app.get("/v4/feedback", dependencies=[Depends(require_team)])
+@app.get("/v4/feedback", dependencies=[Depends(require_admin)])
 def v4_feedback_list(limit: int = 100, verdict: str | None = None):
     """Recent feedback for the active knowledge base, newest first (to build regression test cases)."""
     from . import feedback_v4
@@ -156,7 +170,7 @@ def v4_answer(answer_id: str):
         raise HTTPException(404, "Saved answer not found")
     return {**row["result"], "answer_id": row["id"]}
 
-@app.delete("/v4/answers/{answer_id}", dependencies=[Depends(require_team)])
+@app.delete("/v4/answers/{answer_id}", dependencies=[Depends(require_admin)])
 def v4_answer_delete(answer_id: str):
     from . import answers_v4
     if not answers_v4.delete(retrieval_v4._db(), retrieval_v4.kb_id(), answer_id):
